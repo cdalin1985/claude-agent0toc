@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, X } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { useAuthStore } from '../stores/authStore';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -8,6 +10,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export const PWAInstallBanner: React.FC = () => {
+  const location = useLocation();
+  const { session } = useAuthStore();
   const [prompt, setPrompt]       = useState<BeforeInstallPromptEvent | null>(null);
   const [dismissed, setDismissed] = useState(
     () => localStorage.getItem('toc-pwa-dismissed') === '1'
@@ -34,9 +38,15 @@ export const PWAInstallBanner: React.FC = () => {
     localStorage.setItem('toc-pwa-dismissed', '1');
   };
 
+  // Asking to install before someone has even signed in is noise on the
+  // sign-in screen. The listener above still runs, so the captured event is
+  // ready the moment they land in the app.
+  const onAuthRoute = ['/login', '/auth/callback', '/claim'].includes(location.pathname);
+  const visible = !!session && !onAuthRoute;
+
   return (
     <AnimatePresence>
-      {prompt && !dismissed && (
+      {visible && prompt && !dismissed && (
         <motion.div
           initial={{ y: -56, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
@@ -60,12 +70,18 @@ export const PWAInstallBanner: React.FC = () => {
               </div>
             </div>
             <button
+              type="button"
               onClick={handleInstall}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C62828] text-white text-xs font-[Barlow] font-semibold shrink-0 active:opacity-80"
             >
               <Download size={12} /> Install
             </button>
-            <button onClick={handleDismiss} className="text-[#9CA3AF] p-1 shrink-0 -mr-1">
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Dismiss install banner"
+              className="text-[#9CA3AF] min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0 -mr-1"
+            >
               <X size={16} />
             </button>
           </div>

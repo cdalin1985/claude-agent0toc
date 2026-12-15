@@ -278,7 +278,7 @@ export default function HomePage() {
                 </div>
                 <div className="text-[#9CA3AF] text-xs font-[Barlow] space-y-1">
                   <p>You can challenge any player ranked within <span className="text-[#E8E2D6]">5 spots</span> above you.</p>
-                  <p>Win to move up the ladder. Defend your rank or drop.</p>
+                  <p>Win to move up the list. Defend your rank or drop.</p>
                   <p>Head to <span className="text-[#EF4444] font-semibold">The List</span> to find your first opponent.</p>
                   <button onClick={() => navigate('/rules')} className="inline-block py-1.5 text-[#EF4444] underline underline-offset-2">
                     Read the full league rules

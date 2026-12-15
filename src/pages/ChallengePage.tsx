@@ -71,7 +71,7 @@ export default function ChallengePage() {
         <EmptyState
           icon="🎱"
           title="Player Not Found"
-          message="This player isn't on the active ladder. They may be inactive, or the link is out of date."
+          message="This player isn't on the active list. They may be inactive, or the link is out of date."
           action={
             <Button variant="primary" onClick={() => navigate('/rankings')}>
               Back to Rankings

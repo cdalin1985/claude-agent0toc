@@ -16,6 +16,8 @@ export function FloatingActionButton({ show }: FloatingActionButtonProps) {
 
   return (
     <motion.button
+      type="button"
+      aria-label="New challenge"
       onClick={() => navigate('/rankings?challenge=1')}
       className="fixed bottom-24 right-4 z-40 rounded-full shadow-lg hover:shadow-xl transition-shadow"
       style={{

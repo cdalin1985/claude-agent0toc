@@ -56,7 +56,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
         // Phosphor has weight variants; lucide is stroke-only with no fill. The
         // active tab is filled and the rest are outlined, so the current screen
         // is distinguishable by SHAPE. Swap in lucide and every tab renders
-        // identically, leaving colour (#EF5350 against #555) as the only
+        // identically, leaving colour (#EF5350 against #9CA3AF) as the only
         // indicator -- information carried by colour alone, which is WCAG 1.4.1.
         //
         // One more trap for anyone attempting the migration anyway: Phosphor's
@@ -78,12 +78,12 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
                 <Icon
                   size={22}
                   weight="bold"
-                  style={{ color: '#666' }}
+                  style={{ color: '#9CA3AF' }}
                 />
               </div>
               <span
                 className="font-[Bebas_Neue] tracking-widest uppercase leading-none"
-                style={{ fontSize: '10px', color: '#666' }}
+                style={{ fontSize: '11px', color: '#9CA3AF' }}
               >
                 {item.label}
               </span>
@@ -117,7 +117,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
                 <Icon
                   size={22}
                   weight={weight}
-                  style={{ color: active ? '#EF5350' : '#555' }}
+                  style={{ color: active ? '#EF5350' : '#9CA3AF' }}
                 />
               </motion.div>
 
@@ -130,7 +130,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
                     animate={{ scale: 1 }}
                     exit={{ scale: 0 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 20 }}
-                    className="absolute -top-1.5 -right-2 bg-[#C62828] text-white text-[8px] font-bold rounded-full min-w-[16px] h-[16px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
+                    className="absolute -top-1.5 -right-2 bg-[#C62828] text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
                   >
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </motion.span>
@@ -140,7 +140,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
 
             <span
               className="font-[Bebas_Neue] tracking-widest uppercase leading-none"
-              style={{ fontSize: '10px', color: active ? '#EF5350' : '#555' }}
+              style={{ fontSize: '11px', color: active ? '#EF5350' : '#9CA3AF' }}
             >
               {item.label}
             </span>

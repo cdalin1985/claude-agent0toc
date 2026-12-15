@@ -46,7 +46,7 @@ const IdentityUnavailable: React.FC<{ onRetry: () => void; retrying: boolean }> 
     <p className="text-[#A1A1AA] font-[Barlow] text-base mt-3 max-w-sm leading-relaxed">
       You're signed in — the app just couldn't reach the league to look you up.
       That's almost always a brief network problem, not anything wrong with your
-      account. Your spot on the ladder is untouched.
+      account. Your spot on the list is untouched.
     </p>
     <button
       type="button"
@@ -291,7 +291,10 @@ export const Layout: React.FC = () => {
   const identityUnavailable = !!session && identityStatus === 'failed' && !player;
 
   const showNav = showsNav(location.pathname) && !!session && !!player;
-  const showFAB = showNav && ['/', '/rankings', '/matches'].some((r) => location.pathname === r || location.pathname.startsWith(r));
+  // Exact match only: startsWith('/') was true on every route, so the FAB
+  // showed everywhere. A trailing slash is tolerated ('/rankings/').
+  const fabPath = location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname;
+  const showFAB = showNav && ['/', '/rankings', '/matches'].includes(fabPath);
 
   return (
     <div className="relative min-h-screen bg-[var(--toc-theme-bg,#0D0D0D)] overflow-hidden">
