@@ -69,13 +69,13 @@ export default function RulesPage() {
         </h1>
         <EKGLine className="mx-auto mt-1" />
         <p className="text-[#9CA3AF] text-xs font-[Barlow] mt-2">
-          Top of the Capital · how the ladder works
+          Top of the Capital · how the list works
         </p>
       </div>
 
       <div className="space-y-4 max-w-md mx-auto">
-        <Section icon="🎱" title="The Ladder">
-          <Rule>One unified ranking list across 8-Ball, 9-Ball, and 10-Ball. Every match counts on the same ladder.</Rule>
+        <Section icon="🎱" title="The List">
+          <Rule>One unified ranking list across 8-Ball, 9-Ball, and 10-Ball. Every match counts on the same list.</Rule>
           <Rule>Win against someone ranked above you and you take their spot — everyone between shifts down one.</Rule>
           <Rule>Beat someone ranked below you and rankings stay as they are.</Rule>
         </Section>

@@ -7,7 +7,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 const STEPS = [
   {
     icon: '🎱',
-    title: "You're on the ladder",
+    title: "You're on the list",
     body: 'You hold a rank on the single unified list. Climb by beating players above you — boxing-style, no seasons.',
   },
   {

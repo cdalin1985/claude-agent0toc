@@ -188,7 +188,7 @@ test('every toggle is reachable, labelled, and reverts visibly on failure', () =
 
 test('the settings screen tells the player what cannot be switched off', () => {
   assert.match(settingsPage, /Forfeits, disputes and anything affecting your rank or the treasury always come through\./);
-  assert.match(settingsPage, /stay on the ladder either way/);
+  assert.match(settingsPage, /stay on the list either way/);
 });
 
 test('saving a profile reports failure instead of pretending it worked', () => {

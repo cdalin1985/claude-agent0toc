@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { House, Medal, List, Trophy, Bell, UserCircle } from '@phosphor-icons/react';
+import { House, Medal, Sword, Trophy, Bell } from '@phosphor-icons/react';
 
 type PhosphorWeight = 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';
 
@@ -10,28 +10,35 @@ interface NavItem {
   path: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   Icon: React.FC<any>;
-  menu?: boolean;
+  // Extra path prefixes that also light this tab up.
+  also?: string[];
 }
 
+// Five tabs for the five places a member goes most. Menu and Profile were
+// dropped: the header's menu button already opens the side menu, which lists
+// Profile and Settings, so they were duplicates taking a sixth of the bar.
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Home',      path: '/',             Icon: House },
-  { label: 'Rankings',  path: '/rankings',      Icon: Medal },
-  { label: 'Menu',      path: '#',             Icon: List, menu: true },
-  { label: 'Matches',   path: '/matches',       Icon: Trophy },
-  { label: 'Alerts',    path: '/notifications', Icon: Bell },
-  { label: 'Profile',   path: '/settings',      Icon: UserCircle },
+  { label: 'Home',       path: '/',              Icon: House },
+  { label: 'Rankings',   path: '/rankings',      Icon: Medal },
+  // Sword matches the FAB and the side menu's Challenges entry. Sending a
+  // challenge happens on /challenge/:id, which is part of the same job, so it
+  // keeps this tab lit -- a plain startsWith('/challenges') would miss it.
+  { label: 'Challenges', path: '/challenges',    Icon: Sword, also: ['/challenge/'] },
+  { label: 'Matches',    path: '/matches',       Icon: Trophy },
+  { label: 'Alerts',     path: '/notifications', Icon: Bell },
 ];
 
-export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void }> = ({
-  unreadCount,
-  onMenuToggle,
-}) => {
+export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const isActive = (path: string, isMenu?: boolean) => {
-    if (isMenu) return false;
-    return location.pathname === path || (path !== '/' && location.pathname.startsWith(path));
+  // Exact match or a segment-bounded prefix ('/' would otherwise prefix every
+  // route), plus any extra prefixes the tab declares.
+  const isActive = (item: NavItem) => {
+    const p = location.pathname;
+    if (item.path === '/') return p === '/';
+    if (p === item.path || p.startsWith(`${item.path}/`)) return true;
+    return (item.also ?? []).some((prefix) => p.startsWith(prefix));
   };
 
   return (
@@ -47,7 +54,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
       }}
     >
       {NAV_ITEMS.map((item) => {
-        const active = isActive(item.path, item.menu);
+        const active = isActive(item);
         const { Icon } = item;
         // This is why the app carries two icon libraries, and why Phosphor
         // cannot be dropped in favour of the lucide-react used by the other 19
@@ -56,7 +63,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
         // Phosphor has weight variants; lucide is stroke-only with no fill. The
         // active tab is filled and the rest are outlined, so the current screen
         // is distinguishable by SHAPE. Swap in lucide and every tab renders
-        // identically, leaving colour (#EF5350 against #555) as the only
+        // identically, leaving colour (#EF5350 against #9CA3AF) as the only
         // indicator -- information carried by colour alone, which is WCAG 1.4.1.
         //
         // One more trap for anyone attempting the migration anyway: Phosphor's
@@ -64,32 +71,6 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
         // equivalent is `Menu`, and a name-for-name rename silently changes the
         // header icon.
         const weight: PhosphorWeight = active ? 'fill' : 'regular';
-
-        if (item.menu) {
-          return (
-            <motion.button
-              key={item.label}
-              onClick={onMenuToggle}
-              whileTap={{ scale: 0.88 }}
-              className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 min-w-[44px] min-h-[44px] relative"
-              aria-label="Menu"
-            >
-              <div className="relative">
-                <Icon
-                  size={22}
-                  weight="bold"
-                  style={{ color: '#666' }}
-                />
-              </div>
-              <span
-                className="font-[Bebas_Neue] tracking-widest uppercase leading-none"
-                style={{ fontSize: '10px', color: '#666' }}
-              >
-                {item.label}
-              </span>
-            </motion.button>
-          );
-        }
 
         return (
           <motion.button
@@ -117,7 +98,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
                 <Icon
                   size={22}
                   weight={weight}
-                  style={{ color: active ? '#EF5350' : '#555' }}
+                  style={{ color: active ? '#EF5350' : '#9CA3AF' }}
                 />
               </motion.div>
 
@@ -130,7 +111,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
                     animate={{ scale: 1 }}
                     exit={{ scale: 0 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 20 }}
-                    className="absolute -top-1.5 -right-2 bg-[#C62828] text-white text-[8px] font-bold rounded-full min-w-[16px] h-[16px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
+                    className="absolute -top-1.5 -right-2 bg-[#C62828] text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
                   >
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </motion.span>
@@ -140,7 +121,7 @@ export const BottomNav: React.FC<{ unreadCount: number; onMenuToggle: () => void
 
             <span
               className="font-[Bebas_Neue] tracking-widest uppercase leading-none"
-              style={{ fontSize: '10px', color: active ? '#EF5350' : '#555' }}
+              style={{ fontSize: '11px', color: active ? '#EF5350' : '#9CA3AF' }}
             >
               {item.label}
             </span>

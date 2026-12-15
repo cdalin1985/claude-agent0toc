@@ -33,7 +33,7 @@ export const COACH_COPY = {
   },
   'confirm.result': {
     title: 'Both confirm the result',
-    body: 'Each player submits the winner and score. When both match, the match auto-confirms and the ladder updates. Mismatches become disputes an admin resolves.',
+    body: 'Each player submits the winner and score. When both match, the match auto-confirms and the list updates. Mismatches become disputes an admin resolves.',
   },
 } as const;
 
