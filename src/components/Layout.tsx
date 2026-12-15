@@ -27,8 +27,10 @@ import { BACKSTOP_POLL_MS } from '../lib/polling';
 // as it happens.
 const REALTIME_COALESCE_MS = 400;
 
-// Screens that show bottom nav
-const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges'];
+// Screens that show bottom nav. '/challenge/' (sending one) is listed apart
+// from '/challenges' because startsWith('/challenges') does not match it, and
+// the Challenges tab is meant to stay lit while a challenge is being sent.
+const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges', '/challenge/'];
 const showsNav = (path: string) =>
   NAV_ROUTES.some((r) => (r === '/' ? path === '/' : path.startsWith(r)));
 
@@ -356,7 +358,7 @@ export const Layout: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {showNav && <BottomNav unreadCount={unreadCount} onMenuToggle={() => setIsMenuOpen(!isMenuOpen)} />}
+      {showNav && <BottomNav unreadCount={unreadCount} />}
       <AnimatePresence>{showFAB && <FloatingActionButton show={showFAB} />}</AnimatePresence>
     </div>
   );

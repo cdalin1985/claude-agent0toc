@@ -87,7 +87,9 @@ const topHeader = read('src/components/TopHeader.tsx');
 test('the bottom nav tabs are a full 44px in both directions', () => {
   const tabs = bottomNav.match(/min-w-\[44px\] min-h-\[44px\]/g) ?? [];
   assert.ok(
-    tabs.length >= 2,
+    // One match, not two: the Menu tab had its own button markup and was
+    // removed; all five remaining tabs render from the same single template.
+    tabs.length >= 1,
     'the nav tabs lost min-h-[44px]; width alone leaves them 42px tall, which is what this fixed',
   );
 });

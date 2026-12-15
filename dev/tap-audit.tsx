@@ -36,7 +36,7 @@ export function Harness() {
           {/* Rendered open so its controls have real geometry to measure. */}
           <SideMenu isOpen onClose={() => {}} unreadCount={3} />
           <FloatingActionButton show />
-          <BottomNav unreadCount={3} onMenuToggle={() => {}} />
+          <BottomNav unreadCount={3} />
         </div>
       </MotionConfig>
     </MemoryRouter>

@@ -54,7 +54,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
   // Their own player page, the same destination RankingsPage uses for everyone
   // else. A member who has not claimed a profile has no player row and so no
   // page; Settings is the nearest thing that always exists, and is where
-  // BottomNav already sends people for account matters.
+  // account matters live (the Settings entry at the foot of this menu).
   const profilePath = player ? `/player/${player.id}` : '/settings';
   const resolvePath = (path: string) => (path === PROFILE ? profilePath : path);
 
