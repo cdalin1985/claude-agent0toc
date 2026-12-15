@@ -34,6 +34,7 @@ export default function ChallengePage() {
   // this reads it rather than restating it.
   const { data: leagueSettings } = useLeagueSettings();
   const expiryDays = leagueSettings?.challenge_expiry_days ?? 2;
+  const expiryLabel = expiryDays === 1 ? '24 hours' : expiryDays === 2 ? '48 hours' : `${expiryDays} days`;
 
   const target   = rankings.find((r) => r.player.id === id);
   const myRanking = rankings.find((r) => r.player.id === player?.id);
@@ -142,7 +143,7 @@ export default function ChallengePage() {
           </motion.div>
           <h1 className="font-[Bebas_Neue] text-5xl text-[#E8E2D6] mb-2">Challenge Sent!</h1>
           <p className="text-[#9CA3AF] font-[Barlow] mb-8">
-            {target.player.full_name} has 7 days to respond.
+            {target.player.full_name} has {expiryLabel} to respond.
           </p>
           <PoolBall position={target.ranking.position} size={80} className="mx-auto mb-8" />
           <Button variant="secondary" onClick={() => navigate('/challenges')}>
@@ -158,7 +159,6 @@ export default function ChallengePage() {
   // The send stays disabled until the same conditions the old Next buttons
   // enforced are met (a discipline, a valid race >= 6, an active opponent).
   const canSend = !!discipline && !raceError && race >= 6;
-  const expiryLabel = expiryDays === 1 ? '24 hours' : expiryDays === 2 ? '48 hours' : `${expiryDays} days`;
 
   return (
     <div className="min-h-screen px-4 pt-4 pb-8">
