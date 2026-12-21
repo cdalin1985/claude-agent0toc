@@ -109,33 +109,6 @@ html[data-theme='neon-billiards'] .glass-card {
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-html[data-theme='neon-billiards'] .glass-card::before,
-html[data-theme='neon-billiards'] .glass-card::after {
-  content: '';
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  pointer-events: none;
-  border-radius: 999px;
-  opacity: 0.95;
-}
-
-html[data-theme='neon-billiards'] .glass-card::before {
-  top: 8px;
-  left: 8px;
-  border-top: 2px solid var(--toc-theme-accent);
-  border-left: 2px solid var(--toc-theme-accent);
-  box-shadow: 0 0 18px rgba(109, 255, 116, 0.7);
-}
-
-html[data-theme='neon-billiards'] .glass-card::after {
-  right: 8px;
-  bottom: 8px;
-  border-right: 2px solid var(--toc-theme-accent-2);
-  border-bottom: 2px solid var(--toc-theme-accent-2);
-  box-shadow: 0 0 18px rgba(69, 216, 255, 0.72);
-}
-
 html[data-theme='neon-billiards'] .glass-card-hover:hover {
   border-color: var(--toc-theme-border-strong);
   box-shadow:
