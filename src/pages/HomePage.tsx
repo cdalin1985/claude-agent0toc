@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Swords, Trophy, TrendingUp, AlertTriangle, DollarSign, X, Target } from 'lucide-react';
+import { TrendingUp, AlertTriangle, DollarSign, X, Target, ChevronDown } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../stores/authStore';
 import { useRankings } from '../hooks/useRankings';
@@ -37,7 +37,7 @@ export default function HomePage() {
   const myRanking = rankings.find((r) => r.player.id === player?.id);
 
   // Pending incoming challenges
-  const { data: pendingChallenges = [], isError: pendingError, refetch: refetchPending } = useQuery<Challenge[]>({
+  const { data: pendingChallenges = [], isError: pendingError, isLoading: pendingLoading, refetch: refetchPending } = useQuery<Challenge[]>({
     queryKey: ['home-pending-challenges', player?.id],
     queryFn: async () => {
       if (!player) return [];
@@ -59,7 +59,7 @@ export default function HomePage() {
   });
 
   // Active matches needing action
-  const { data: actionMatches = [], isError: actionError, refetch: refetchAction } = useQuery<Match[]>({
+  const { data: actionMatches = [], isError: actionError, isLoading: actionLoading, refetch: refetchAction } = useQuery<Match[]>({
     queryKey: ['home-action-matches', player?.id],
     queryFn: async () => {
       if (!player) return [];
@@ -249,6 +249,35 @@ export default function HomePage() {
     return rankings.find((r) => r.player.id === oppId)?.player.full_name ?? 'Opponent';
   };
 
+  const hasActionItems =
+    pendingChallenges.length > 0 || needsConfirm.length > 0 || inProgress.length > 0 || scheduled.length > 0;
+
+  // Rendered in one of two places (top slot or the folded section), never both.
+  const suggestedCard = suggestedOpponent && (
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08, duration: 0.4 }}>
+      <GlassCard
+        className="p-4 border border-[#C62828]/30"
+        hover
+        onClick={() => navigate(`/challenge/${suggestedOpponent.player.id}`)}
+      >
+        <div className="flex items-center gap-3">
+          <Target size={20} className="text-[#EF4444] shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">
+              Your best move: challenge {suggestedOpponent.player.full_name}
+            </div>
+            <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">
+              #{suggestedOpponent.ranking.position}
+              {suggestedOpponent.metrics?.fargo_rating ? ` · FR ${suggestedOpponent.metrics.fargo_rating}` : ''}
+              {suggestedOpponent.player.preferred_discipline ? ` · ${suggestedOpponent.player.preferred_discipline}` : ''}
+            </div>
+          </div>
+          <div className="text-[#EF4444] text-xs font-[Barlow] font-semibold shrink-0">Challenge →</div>
+        </div>
+      </GlassCard>
+    </motion.div>
+  );
+
   return (
     <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">
       {/*
@@ -278,7 +307,7 @@ export default function HomePage() {
                 </div>
                 <div className="text-[#9CA3AF] text-xs font-[Barlow] space-y-1">
                   <p>You can challenge any player ranked within <span className="text-[#E8E2D6]">5 spots</span> above you.</p>
-                  <p>Win to move up the ladder. Defend your rank or drop.</p>
+                  <p>Win to move up the list. Defend your rank or drop.</p>
                   <p>Head to <span className="text-[#EF4444] font-semibold">The List</span> to find your first opponent.</p>
                   <button onClick={() => navigate('/rules')} className="inline-block py-1.5 text-[#EF4444] underline underline-offset-2">
                     Read the full league rules
@@ -314,6 +343,11 @@ export default function HomePage() {
         />
       )}
 
+      {/* What needs doing next comes first: the action items below, in their
+          existing priority order. hasActionItems mirrors the render
+          conditions of those cards (the scheduled card only shows when there
+          is something scheduled). The #1 obligation banner is status, not a
+          task, so it does not count. */}
       {pendingChallenges.length > 0 && (
         <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
           <GlassCard
@@ -438,6 +472,20 @@ export default function HomePage() {
         </motion.div>
       )}
 
+      {/* Nothing waiting: offer the next move in the same slot instead. The
+          "nothing waiting" empty state is held back while those reads are
+          loading or failed, so it never claims something it cannot vouch for. */}
+      {!hasActionItems && (
+        suggestedOpponent ? suggestedCard : !pendingLoading && !actionLoading && !pendingError && !actionError && (
+          <GlassCard className="p-4 text-center">
+            <p className="text-[#E8E2D6] text-sm font-[Barlow] mb-3">Nothing waiting on you right now.</p>
+            <Button variant="primary" onClick={() => navigate('/rankings?challenge=1')}>
+              Find someone to challenge
+            </Button>
+          </GlassCard>
+        )
+      )}
+
       {/* Player card */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
         <GlassCard className="p-5 relative overflow-hidden">
@@ -483,138 +531,115 @@ export default function HomePage() {
         </GlassCard>
       </motion.div>
 
-      {/* Suggested opponent */}
-      {suggestedOpponent && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08, duration: 0.4 }}>
-          <GlassCard
-            className="p-4 border border-[#C62828]/30"
-            hover
-            onClick={() => navigate(`/challenge/${suggestedOpponent.player.id}`)}
-          >
-            <div className="flex items-center gap-3">
-              <Target size={20} className="text-[#EF4444] shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">
-                  Your best move: challenge {suggestedOpponent.player.full_name}
+      {/* Everything else is reference, not a next step, so it is folded away
+          by default. Native <details> gives keyboard and screen-reader
+          expand/collapse for free. The old Challenge / My Matches buttons
+          were dropped: they duplicated the bottom bar's tabs. */}
+      <details className="glass-card group">
+        <summary className="min-h-[44px] px-4 flex items-center justify-between cursor-pointer list-none font-[Bebas_Neue] text-xl tracking-wide text-[#E8E2D6] [&::-webkit-details-marker]:hidden">
+          More from the league
+          <ChevronDown size={20} aria-hidden="true" className="text-[#9CA3AF] transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="px-3 pb-3 space-y-4">
+          {/* Shown here only when the top slot did not already use it. */}
+          {hasActionItems && suggestedOpponent && suggestedCard}
+
+          {/* Notifications preview */}
+          {notifications.length > 0 && (
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15, duration: 0.4 }}>
+              <GlassCard className="p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">
+                    Alerts <span className="text-[#EF4444]">({notifications.length})</span>
+                  </h2>
+                  <button onClick={() => navigate('/notifications')} className="py-1.5 -my-1.5 text-[#EF4444] text-xs font-[Barlow]">
+                    View all →
+                  </button>
                 </div>
-                <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">
-                  #{suggestedOpponent.ranking.position}
-                  {suggestedOpponent.metrics?.fargo_rating ? ` · FR ${suggestedOpponent.metrics.fargo_rating}` : ''}
-                  {suggestedOpponent.player.preferred_discipline ? ` · ${suggestedOpponent.player.preferred_discipline}` : ''}
-                </div>
-              </div>
-              <div className="text-[#EF4444] text-xs font-[Barlow] font-semibold shrink-0">Challenge →</div>
-            </div>
-          </GlassCard>
-        </motion.div>
-      )}
-
-      {/* Quick actions */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1, duration: 0.4 }}>
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="primary" size="lg" onClick={() => navigate('/rankings?challenge=1')}>
-            <Swords size={18} /> Challenge
-          </Button>
-          <Button variant="secondary" size="lg" onClick={() => navigate('/matches')}>
-            <Trophy size={18} /> My Matches
-          </Button>
-        </div>
-      </motion.div>
-
-      {/* Notifications preview */}
-      {notifications.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15, duration: 0.4 }}>
-          <GlassCard className="p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">
-                Alerts <span className="text-[#EF4444]">({notifications.length})</span>
-              </h2>
-              <button onClick={() => navigate('/notifications')} className="py-1.5 -my-1.5 text-[#EF4444] text-xs font-[Barlow]">
-                View all →
-              </button>
-            </div>
-            <div className="space-y-2">
-              {notifications.map((n) => (
-                <div key={n.id} className="flex items-start gap-2 py-2 border-b border-white/5 last:border-0">
-                  <div className="w-2 h-2 rounded-full bg-[#C62828] mt-1.5 shrink-0" />
-                  <div>
-                    <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6]">{n.title}</div>
-                    <div className="text-xs text-[#9CA3AF] font-[Barlow] mt-0.5">{n.body}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </GlassCard>
-        </motion.div>
-      )}
-
-      {/* Quick links — Treasury + Activity */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18, duration: 0.4 }}>
-        <div className="grid grid-cols-2 gap-3">
-          <GlassCard className="p-4" hover onClick={() => navigate('/activity')}>
-            <div className="flex items-center gap-2 mb-1">
-              <TrendingUp size={16} className="text-[#9CA3AF]" />
-              <span className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">Activity</span>
-            </div>
-            <div className="text-[#9CA3AF] text-xs font-[Barlow]">Full league journal</div>
-          </GlassCard>
-          <GlassCard className="p-4" hover onClick={() => navigate('/treasury')}>
-            <div className="flex items-center gap-2 mb-1">
-              <DollarSign size={16} className="text-[#9CA3AF]" />
-              <span className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">Treasury</span>
-            </div>
-            <div className="text-[#9CA3AF] text-xs font-[Barlow]">League funds</div>
-          </GlassCard>
-        </div>
-      </motion.div>
-
-      {/* Activity feed */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2, duration: 0.4 }}>
-        <GlassCard className="p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <TrendingUp size={18} className="text-[#9CA3AF]" />
-              <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">League Activity</h2>
-            </div>
-            <button onClick={() => navigate('/activity')} className="py-1.5 -my-1.5 text-[#EF4444] text-xs font-[Barlow]">
-              View all →
-            </button>
-          </div>
-          {feedError ? (
-            /* "No activity yet" is a statement about the league, and a failed
-               read is not entitled to make it. */
-            <InlineQueryError
-              message="Couldn't load the latest league activity."
-              onRetry={() => refetchFeed()}
-            />
-          ) : feed.length === 0 ? (
-            <p className="text-[#9CA3AF] text-sm font-[Barlow] py-4 text-center">
-              No activity yet. Be the first to challenge someone!
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {feed.map((item) => (
-                <div key={item.id} className="flex gap-2 items-start py-1.5 border-b border-white/5 last:border-0">
-                  <div className="text-lg shrink-0">
-                    {item.event_type === 'challenge_issued'   ? '⚔️'
-                      : item.event_type === 'challenge_accepted' ? '✅'
-                      : item.event_type === 'match_confirmed'    ? '🏆'
-                      : item.event_type === 'rank_change'        ? '📈'
-                      : item.event_type === 'rank1_penalty'      ? '📉'
-                      : '🎱'}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-[Barlow] text-[#E8E2D6] leading-snug">{item.headline}</div>
-                    <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">
-                      {formatDistanceToNow(item.created_at)}
+                <div className="space-y-2">
+                  {notifications.map((n) => (
+                    <div key={n.id} className="flex items-start gap-2 py-2 border-b border-white/5 last:border-0">
+                      <div className="w-2 h-2 rounded-full bg-[#C62828] mt-1.5 shrink-0" />
+                      <div>
+                        <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6]">{n.title}</div>
+                        <div className="text-xs text-[#9CA3AF] font-[Barlow] mt-0.5">{n.body}</div>
+                      </div>
                     </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </GlassCard>
+            </motion.div>
           )}
-        </GlassCard>
-      </motion.div>
+
+          {/* Quick links — Treasury + Activity */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18, duration: 0.4 }}>
+            <div className="grid grid-cols-2 gap-3">
+              <GlassCard className="p-4" hover onClick={() => navigate('/activity')}>
+                <div className="flex items-center gap-2 mb-1">
+                  <TrendingUp size={16} className="text-[#9CA3AF]" />
+                  <span className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">Activity</span>
+                </div>
+                <div className="text-[#9CA3AF] text-xs font-[Barlow]">Full league journal</div>
+              </GlassCard>
+              <GlassCard className="p-4" hover onClick={() => navigate('/treasury')}>
+                <div className="flex items-center gap-2 mb-1">
+                  <DollarSign size={16} className="text-[#9CA3AF]" />
+                  <span className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">Treasury</span>
+                </div>
+                <div className="text-[#9CA3AF] text-xs font-[Barlow]">League funds</div>
+              </GlassCard>
+            </div>
+          </motion.div>
+
+          {/* Activity feed */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2, duration: 0.4 }}>
+            <GlassCard className="p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <TrendingUp size={18} className="text-[#9CA3AF]" />
+                  <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">League Activity</h2>
+                </div>
+                <button onClick={() => navigate('/activity')} className="py-1.5 -my-1.5 text-[#EF4444] text-xs font-[Barlow]">
+                  View all →
+                </button>
+              </div>
+              {feedError ? (
+                /* "No activity yet" is a statement about the league, and a failed
+                   read is not entitled to make it. */
+                <InlineQueryError
+                  message="Couldn't load the latest league activity."
+                  onRetry={() => refetchFeed()}
+                />
+              ) : feed.length === 0 ? (
+                <p className="text-[#9CA3AF] text-sm font-[Barlow] py-4 text-center">
+                  No activity yet. Be the first to challenge someone!
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {feed.map((item) => (
+                    <div key={item.id} className="flex gap-2 items-start py-1.5 border-b border-white/5 last:border-0">
+                      <div className="text-lg shrink-0">
+                        {item.event_type === 'challenge_issued'   ? '⚔️'
+                          : item.event_type === 'challenge_accepted' ? '✅'
+                          : item.event_type === 'match_confirmed'    ? '🏆'
+                          : item.event_type === 'rank_change'        ? '📈'
+                          : item.event_type === 'rank1_penalty'      ? '📉'
+                          : '🎱'}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-[Barlow] text-[#E8E2D6] leading-snug">{item.headline}</div>
+                        <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">
+                          {formatDistanceToNow(item.created_at)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          </motion.div>
+        </div>
+      </details>
     </div>
   );
 }

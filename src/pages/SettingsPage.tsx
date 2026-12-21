@@ -786,7 +786,7 @@ export default function SettingsPage() {
             <span className="text-xl">📖</span>
             <div>
               <div className="font-[Barlow] font-semibold text-[#E8E2D6]">League Rules</div>
-              <div className="text-[#9CA3AF] text-xs font-[Barlow]">Challenges, cooldowns, forfeits, fees — how the ladder works</div>
+              <div className="text-[#9CA3AF] text-xs font-[Barlow]">Challenges, cooldowns, forfeits, fees — how the list works</div>
             </div>
             <div className="ml-auto text-[#9CA3AF]">→</div>
           </div>
@@ -860,7 +860,7 @@ export default function SettingsPage() {
           <GlassCard className="p-5 mb-4">
             <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-1">What Others See</h2>
             <p className="text-[#9CA3AF] text-xs font-[Barlow] mb-3">
-              Your name, rank and match history stay on the ladder either way — that's the league record.
+              Your name, rank and match history stay on the list either way — that's the league record.
             </p>
             <ToggleRow
               icon={<Trophy size={18} />}
