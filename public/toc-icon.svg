@@ -1,12 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#0D0D0D"/>
-  <circle cx="32" cy="32" r="24" fill="#1A1A1A"/>
-  <circle cx="32" cy="32" r="22" fill="black"/>
-  <circle cx="32" cy="32" r="10" fill="white"/>
-  <text x="32" y="37" text-anchor="middle" font-size="13" font-weight="bold" fill="black" font-family="sans-serif">8</text>
-  <radialGradient id="g" cx="35%" cy="30%" r="65%">
-    <stop offset="0%" stop-color="rgba(255,255,255,0.3)"/>
-    <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
-  </radialGradient>
-  <circle cx="32" cy="32" r="22" fill="url(#g)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Felt: brand red, lit from the top left, falling to deep red at the edges -->
+    <radialGradient id="felt" cx="38%" cy="30%" r="85%">
+      <stop offset="0%" stop-color="#E53935"/>
+      <stop offset="55%" stop-color="#B71C1C"/>
+      <stop offset="100%" stop-color="#4A0808"/>
+    </radialGradient>
+    <!-- Soft cast shadow under the ball -->
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#000" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Ball body: lit top left, black at the far edge -->
+    <radialGradient id="ball" cx="36%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#5C5C66"/>
+      <stop offset="22%" stop-color="#26262C"/>
+      <stop offset="60%" stop-color="#0B0B0E"/>
+      <stop offset="100%" stop-color="#000"/>
+    </radialGradient>
+    <!-- Bounce light from the red felt on the lower rim -->
+    <radialGradient id="bounce" cx="60%" cy="100%" r="60%">
+      <stop offset="0%" stop-color="#E53935" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#E53935" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Number disc, slightly shaded so it sits on a sphere -->
+    <radialGradient id="disc" cx="40%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="70%" stop-color="#F1F1F1"/>
+      <stop offset="100%" stop-color="#C9C9C9"/>
+    </radialGradient>
+    <!-- Main specular highlight -->
+    <radialGradient id="spec" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFF" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#FFF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#FFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFF" stop-opacity="1"/>
+      <stop offset="55%" stop-color="#FFF" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Full-bleed square: iOS and Android cut their own corners, so none are drawn here -->
+  <rect width="1024" height="1024" fill="url(#felt)"/>
+
+  <!-- Shadow, offset down and right -->
+  <ellipse cx="548" cy="820" rx="300" ry="78" fill="url(#shadow)"/>
+
+  <!-- Ball: radius 330 keeps it inside the 80% maskable safe zone (radius 409) -->
+  <circle cx="512" cy="500" r="330" fill="url(#ball)"/>
+  <circle cx="512" cy="500" r="330" fill="url(#bounce)"/>
+  <circle cx="512" cy="500" r="328" fill="none" stroke="#000" stroke-opacity="0.6" stroke-width="4"/>
+
+  <!-- Number disc, nudged up and left the way a disc on a sphere foreshortens -->
+  <ellipse cx="490" cy="468" rx="150" ry="146" fill="url(#disc)"/>
+  <ellipse cx="490" cy="468" rx="150" ry="146" fill="none" stroke="#000" stroke-opacity="0.18" stroke-width="5"/>
+  <text x="490" y="530" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-weight="800" font-size="190" fill="#111114">8</text>
+
+  <!-- Highlights: a broad soft one and a small sharp window glint -->
+  <ellipse cx="392" cy="338" rx="150" ry="104" fill="url(#spec)" transform="rotate(-30 392 338)"/>
+  <ellipse cx="368" cy="316" rx="40" ry="22" fill="url(#glint)" transform="rotate(-30 368 316)"/>
 </svg>
