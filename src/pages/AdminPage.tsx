@@ -729,7 +729,7 @@ function RankingsTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
   // Never offer an editable ladder built from a failed read: saving it would
   // write that wrong order back over the real one.
   if (rankingsError) {
-    return <QueryError title="Couldn’t load the ladder" onRetry={() => refetchRankings()} retrying={rankingsFetching} />;
+    return <QueryError title="Couldn’t load the list" onRetry={() => refetchRankings()} retrying={rankingsFetching} />;
   }
 
   const moveUp = (idx: number) => {
@@ -1309,7 +1309,7 @@ function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
               <div className="mt-3 space-y-2">
                 <p className="text-[#9CA3AF] text-xs font-[Barlow]">
                   Unlink the account that claimed {p.full_name}. The name goes back on the
-                  unclaimed list and their ladder position and history stay exactly as they are.
+                  unclaimed list and their list position and history stay exactly as they are.
                   Set a sign-up email first if only one address should be able to take it next time.
                 </p>
                 {releaseError && <p className="text-[#EF4444] text-xs font-[Barlow]">{releaseError}</p>}
