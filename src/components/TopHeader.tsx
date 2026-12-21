@@ -1,6 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { List } from '@phosphor-icons/react';
+import { useLocation } from 'react-router-dom';
+import { pageNameFor } from '../lib/pageTitles';
 
 interface TopHeaderProps {
   onMenuToggle: () => void;
@@ -8,6 +10,8 @@ interface TopHeaderProps {
 }
 
 export function TopHeader({ onMenuToggle, isMenuOpen }: TopHeaderProps) {
+  // The subtitle used to read "Rankings" on every page; name the current one.
+  const pageName = pageNameFor(useLocation().pathname);
   return (
     <motion.header
       className="fixed top-0 left-0 right-0 z-50 border-b"
@@ -23,11 +27,16 @@ export function TopHeader({ onMenuToggle, isMenuOpen }: TopHeaderProps) {
         {/* Logo/Branding */}
         <div className="flex items-center gap-2">
           <div className="text-lg font-bold" style={{ color: 'var(--color-accent-primary)' }}>TOC</div>
-          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Rankings</div>
+          {pageName && (
+            <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{pageName}</div>
+          )}
         </div>
 
         {/* Menu Toggle */}
         <motion.button
+          type="button"
+          aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={isMenuOpen}
           onClick={onMenuToggle}
           className="p-2 rounded-lg transition-colors hover:opacity-80 min-w-[44px] min-h-[44px] flex items-center justify-center"
           whileHover={{ scale: 1.05 }}

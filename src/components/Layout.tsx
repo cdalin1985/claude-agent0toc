@@ -27,8 +27,10 @@ import { BACKSTOP_POLL_MS } from '../lib/polling';
 // as it happens.
 const REALTIME_COALESCE_MS = 400;
 
-// Screens that show bottom nav
-const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges'];
+// Screens that show bottom nav. '/challenge/' (sending one) is listed apart
+// from '/challenges' because startsWith('/challenges') does not match it, and
+// the Challenges tab is meant to stay lit while a challenge is being sent.
+const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges', '/challenge/'];
 const showsNav = (path: string) =>
   NAV_ROUTES.some((r) => (r === '/' ? path === '/' : path.startsWith(r)));
 
@@ -46,7 +48,7 @@ const IdentityUnavailable: React.FC<{ onRetry: () => void; retrying: boolean }> 
     <p className="text-[#A1A1AA] font-[Barlow] text-base mt-3 max-w-sm leading-relaxed">
       You're signed in — the app just couldn't reach the league to look you up.
       That's almost always a brief network problem, not anything wrong with your
-      account. Your spot on the ladder is untouched.
+      account. Your spot on the list is untouched.
     </p>
     <button
       type="button"
@@ -291,7 +293,10 @@ export const Layout: React.FC = () => {
   const identityUnavailable = !!session && identityStatus === 'failed' && !player;
 
   const showNav = showsNav(location.pathname) && !!session && !!player;
-  const showFAB = showNav && ['/', '/rankings', '/matches'].some((r) => location.pathname === r || location.pathname.startsWith(r));
+  // Exact match only: startsWith('/') was true on every route, so the FAB
+  // showed everywhere. A trailing slash is tolerated ('/rankings/').
+  const fabPath = location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname;
+  const showFAB = showNav && ['/', '/rankings', '/matches'].includes(fabPath);
 
   return (
     <div className="relative min-h-screen bg-[var(--toc-theme-bg,#0D0D0D)] overflow-hidden">
@@ -331,7 +336,8 @@ export const Layout: React.FC = () => {
         tabIndex={-1}
         className="relative z-10 focus:outline-none"
         style={{
-          paddingBottom: showNav ? '80px' : 0,
+          // Clears the taller bottom bar plus the iPhone home-indicator area.
+          paddingBottom: showNav ? 'calc(72px + max(env(safe-area-inset-bottom), 8px))' : 0,
           paddingTop: showNav ? '80px' : isOffline ? '36px' : 0,
           minHeight: '100svh',
         }}
@@ -353,7 +359,7 @@ export const Layout: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {showNav && <BottomNav unreadCount={unreadCount} onMenuToggle={() => setIsMenuOpen(!isMenuOpen)} />}
+      {showNav && <BottomNav unreadCount={unreadCount} />}
       <AnimatePresence>{showFAB && <FloatingActionButton show={showFAB} />}</AnimatePresence>
     </div>
   );

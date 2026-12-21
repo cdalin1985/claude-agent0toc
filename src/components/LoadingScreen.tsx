@@ -11,7 +11,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ visible }) => (
       <motion.div
         initial={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.6, ease: 'easeInOut' }}
+        transition={{ duration: 0.25, ease: 'easeInOut' }}
         className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0D0D0D]"
       >
         {/* TOC wordmark */}

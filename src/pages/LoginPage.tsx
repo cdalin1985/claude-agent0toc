@@ -125,15 +125,19 @@ export default function LoginPage() {
       >
         {/* Logo */}
         <div className="text-center mb-8">
+          {/* Fade in once; the old endless bob pulled the eye off the form. */}
           <motion.div
-            animate={{ y: [0, -6, 0] }}
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.3 }}
             className="mb-4 flex justify-center"
           >
+            {/* The PNG has a solid white background; framing it as a rounded
+                badge makes that read as intentional on the dark page. */}
             <img
               src="/toclogo.png"
               alt="Top of the Capital"
-              className="h-28 w-auto object-contain"
+              className="h-28 w-auto object-contain rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/10"
             />
           </motion.div>
           <h1
@@ -165,7 +169,7 @@ export default function LoginPage() {
           <EKGLine className="mx-auto mt-3" />
           {/* Tagline gives first-time visitors a one-line answer to "what is this?" */}
           <p className="text-[#A1A1AA] font-[Barlow] text-base mt-5 leading-relaxed">
-            Track your matches. Climb the ladder.{' '}
+            Track your matches. Climb the rankings.{' '}
             <span className="text-[#E8E2D6] font-semibold">Defend your spot.</span>
           </p>
         </div>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight, CheckCircle, Swords, Minus, Plus } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { ChevronLeft, CheckCircle, Swords, Minus, Plus } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { useRankings } from '../hooks/useRankings';
 import { useLeagueSettings } from '../hooks/useLeagueSettings';
@@ -34,10 +34,10 @@ export default function ChallengePage() {
   // this reads it rather than restating it.
   const { data: leagueSettings } = useLeagueSettings();
   const expiryDays = leagueSettings?.challenge_expiry_days ?? 2;
+  const expiryLabel = expiryDays === 1 ? '24 hours' : expiryDays === 2 ? '48 hours' : `${expiryDays} days`;
 
   const target   = rankings.find((r) => r.player.id === id);
   const myRanking = rankings.find((r) => r.player.id === player?.id);
-  const [step, setStep]             = useState(1);
   const [discipline, setDiscipline] = useState<Discipline | null>(null);
   const [race, setRace]             = useState(7);
   const [raceInput, setRaceInput]   = useState('7');
@@ -71,7 +71,7 @@ export default function ChallengePage() {
         <EmptyState
           icon="🎱"
           title="Player Not Found"
-          message="This player isn't on the active ladder. They may be inactive, or the link is out of date."
+          message="This player isn't on the active list. They may be inactive, or the link is out of date."
           action={
             <Button variant="primary" onClick={() => navigate('/rankings')}>
               Back to Rankings
@@ -143,7 +143,7 @@ export default function ChallengePage() {
           </motion.div>
           <h1 className="font-[Bebas_Neue] text-5xl text-[#E8E2D6] mb-2">Challenge Sent!</h1>
           <p className="text-[#9CA3AF] font-[Barlow] mb-8">
-            {target.player.full_name} has 7 days to respond.
+            {target.player.full_name} has {expiryLabel} to respond.
           </p>
           <PoolBall position={target.ranking.position} size={80} className="mx-auto mb-8" />
           <Button variant="secondary" onClick={() => navigate('/challenges')}>
@@ -154,19 +154,20 @@ export default function ChallengePage() {
     );
   }
 
+  // One screen, not a three-step wizard: discipline, race and the send button
+  // are all visible together, so sending a challenge is pick, adjust, tap.
+  // The send stays disabled until the same conditions the old Next buttons
+  // enforced are met (a discipline, a valid race >= 6, an active opponent).
+  const canSend = !!discipline && !raceError && race >= 6;
+
   return (
     <div className="min-h-screen px-4 pt-4 pb-8">
       {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
-        <button onClick={() => (step > 1 ? setStep(step - 1) : navigate(-1))} className="p-2">
+      <div className="flex items-center gap-3 mb-4">
+        <button onClick={() => navigate(-1)} className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center" aria-label="Back">
           <ChevronLeft size={24} className="text-[#9CA3AF]" />
         </button>
-        <div>
-          <div className="text-[#9CA3AF] text-xs font-[Barlow]">Step {step} of 3</div>
-          <h1 className="font-[Bebas_Neue] text-3xl text-[#E8E2D6]">
-            {step === 1 ? 'Choose Discipline' : step === 2 ? 'Set Race Length' : 'Confirm & Send'}
-          </h1>
-        </div>
+        <h1 className="font-[Bebas_Neue] text-3xl text-[#E8E2D6]">Send a Challenge</h1>
       </div>
 
       {/* Inactive player warning */}
@@ -175,7 +176,7 @@ export default function ChallengePage() {
       )}
 
       {/* Opponent preview */}
-      <GlassCard className="p-4 flex items-center gap-3 mb-6">
+      <GlassCard className="p-4 flex items-center gap-3 mb-5">
         <PoolBall position={target.ranking.position} size={44} />
         <div>
           <div className="font-[Barlow] font-semibold text-[#E8E2D6]">{target.player.full_name}</div>
@@ -188,129 +189,98 @@ export default function ChallengePage() {
         {myRanking && <PoolBall position={myRanking.ranking.position} size={44} />}
       </GlassCard>
 
-      {/* Progress dots */}
-      <div className="flex justify-center gap-2 mb-6">
-        {[1, 2, 3].map((s) => (
-          <div key={s} className={`h-1.5 rounded-full transition-all duration-300 ${s === step ? 'w-6 bg-[#C62828]' : s < step ? 'w-3 bg-[#C62828]/50' : 'w-3 bg-[#333]'}`} />
-        ))}
-      </div>
-
-      <AnimatePresence mode="wait">
-        {step === 1 && (
-          <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-3">
-            {DISCIPLINES.map((d) => (
-              <GlassCard
-                key={d.value}
-                hover
-                onClick={() => setDiscipline(d.value)}
-                className="p-5 flex items-center gap-4"
-                glow={discipline === d.value}
-              >
-                <span className="text-4xl">{d.emoji}</span>
-                <div className="flex-1">
-                  <div className="font-[Bebas_Neue] text-2xl text-[#E8E2D6]">{d.value}</div>
-                  <div className="text-[#9CA3AF] text-sm font-[Barlow]">{d.desc}</div>
-                </div>
-                {discipline === d.value && <CheckCircle size={20} className="text-[#EF4444] shrink-0" />}
-              </GlassCard>
-            ))}
-            <div className="pt-4">
-              <Button variant="primary" fullWidth size="lg" disabled={!discipline} onClick={() => setStep(2)}>
-                Next <ChevronRight size={18} />
-              </Button>
-            </div>
-          </motion.div>
-        )}
-
-        {step === 2 && (
-          <motion.div key="step2" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-6">
-            <GlassCard className="p-6 text-center">
-              <div className="text-[#9CA3AF] font-[Barlow] text-sm mb-4">Race Length</div>
-              <div className="flex items-center justify-center gap-5">
-                <button
-                  onClick={() => { const n = Math.max(6, race - 1); setRace(n); setRaceInput(String(n)); setRaceError(''); }}
-                  className="w-12 h-12 rounded-full bg-[#252525] border border-[#333] flex items-center justify-center active:scale-95 transition-transform"
-                >
-                  <Minus size={20} className="text-[#9CA3AF]" />
-                </button>
-                <div className="w-28 text-center">
-                  <input aria-label="Race length"
-                    type="number"
-                    value={raceInput}
-                    onChange={(e) => handleRaceChange(e.target.value)}
-                    min={6}
-                    className="w-full text-center bg-transparent font-[Azeret_Mono] font-bold text-6xl text-[#E8E2D6] focus:outline-none"
-                  />
-                </div>
-                <button
-                  onClick={() => { const n = race + 1; setRace(n); setRaceInput(String(n)); setRaceError(''); }}
-                  className="w-12 h-12 rounded-full bg-[#252525] border border-[#333] flex items-center justify-center active:scale-95 transition-transform"
-                >
-                  <Plus size={20} className="text-[#9CA3AF]" />
-                </button>
-              </div>
-              <div className={`text-sm mt-2 font-[Barlow] ${raceError ? 'text-[#EF4444]' : 'text-[#EF4444]'}`}>
-                {raceError || `First to ${race} wins`}
-              </div>
-              <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1 flex items-center justify-center gap-1">
-                Minimum race to 6 · No maximum
-                <CoachTip id="race.min" size={12} />
-              </div>
-            </GlassCard>
-
-            <Button variant="primary" fullWidth size="lg" disabled={!!raceError || race < 6} onClick={() => setStep(3)}>
-              Next <ChevronRight size={18} />
-            </Button>
-          </motion.div>
-        )}
-
-        {step === 3 && (
-          <motion.div key="step3" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-            <GlassCard className="p-5 space-y-4">
-              <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">Challenge Summary</h2>
-              <div className="space-y-3">
-                {[
-                  { label: 'Opponent',   value: target.player.full_name },
-                  { label: 'Their Rank', value: `#${target.ranking.position}` },
-                  { label: 'Discipline', value: discipline ?? '' },
-                  { label: 'Race',       value: `First to ${race}` },
-                  { label: 'They must answer within', value: expiryDays === 1 ? '24 hours' : expiryDays === 2 ? '48 hours' : `${expiryDays} days` },
-                ].map((row) => (
-                  <div key={row.label} className="flex justify-between items-center">
-                    <span className="text-[#9CA3AF] text-sm font-[Barlow]">{row.label}</span>
-                    <span className="text-[#E8E2D6] font-[Azeret_Mono] font-semibold text-sm">{row.value}</span>
-                  </div>
-                ))}
-              </div>
-            </GlassCard>
-
-            {/* Match fee reminder */}
-            <GlassCard className="p-4">
-              <div className="text-[#F59E0B] text-sm font-[Barlow] leading-relaxed">
-                💰 <strong>Match Fee: $5 per player.</strong> Use the envelope at the venue or pay digitally — you'll select your method when submitting the result.
-              </div>
-            </GlassCard>
-
-            {error && (
-              <div className="text-[#EF4444] text-sm font-[Barlow] text-center p-3 bg-[#EF4444]/10 rounded-lg border border-[#EF4444]/20">
-                {error}
-              </div>
-            )}
-
-            <Button
-              variant="primary"
-              fullWidth
-              size="lg"
-              loading={sending}
-              disabled={!target?.player.is_active}
-              style={{ opacity: target?.player.is_active ? 1 : 0.4, cursor: target?.player.is_active ? 'pointer' : 'not-allowed' }}
-              onClick={handleSend}
+      <div className="space-y-5">
+        {/* Discipline */}
+        <section aria-labelledby="discipline-heading" className="space-y-2">
+          <h2 id="discipline-heading" className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">Discipline</h2>
+          {DISCIPLINES.map((d) => (
+            <GlassCard
+              key={d.value}
+              hover
+              onClick={() => setDiscipline(d.value)}
+              className="p-3 flex items-center gap-3"
+              glow={discipline === d.value}
             >
-              <Swords size={18} /> Send Challenge ⚔️
-            </Button>
-          </motion.div>
+              <span className="text-3xl">{d.emoji}</span>
+              <div className="flex-1">
+                <div className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">{d.value}</div>
+                <div className="text-[#9CA3AF] text-xs font-[Barlow]">{d.desc}</div>
+              </div>
+              {discipline === d.value && <CheckCircle size={20} className="text-[#EF4444] shrink-0" />}
+            </GlassCard>
+          ))}
+        </section>
+
+        {/* Race length */}
+        <GlassCard className="p-4 text-center">
+          <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-2">Race Length</h2>
+          <div className="flex items-center justify-center gap-5">
+            <button
+              onClick={() => { const n = Math.max(6, race - 1); setRace(n); setRaceInput(String(n)); setRaceError(''); }}
+              className="w-12 h-12 rounded-full bg-[#252525] border border-[#333] flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="Shorter race"
+            >
+              <Minus size={20} className="text-[#9CA3AF]" />
+            </button>
+            <div className="w-24 text-center">
+              <input aria-label="Race length"
+                type="number"
+                value={raceInput}
+                onChange={(e) => handleRaceChange(e.target.value)}
+                min={6}
+                className="w-full text-center bg-transparent font-[Azeret_Mono] font-bold text-5xl text-[#E8E2D6] focus:outline-none"
+              />
+            </div>
+            <button
+              onClick={() => { const n = race + 1; setRace(n); setRaceInput(String(n)); setRaceError(''); }}
+              className="w-12 h-12 rounded-full bg-[#252525] border border-[#333] flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="Longer race"
+            >
+              <Plus size={20} className="text-[#9CA3AF]" />
+            </button>
+          </div>
+          <div className="text-sm mt-2 font-[Barlow] text-[#EF4444]">
+            {raceError || `First to ${race} wins`}
+          </div>
+          <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1 flex items-center justify-center gap-1">
+            Minimum race to 6 · No maximum
+            <CoachTip id="race.min" size={12} />
+          </div>
+        </GlassCard>
+
+        {/* Live summary -- replaces the old step-3 summary card. aria-live so a
+            screen reader hears the challenge change as the choices change. */}
+        <p aria-live="polite" className="text-center text-sm font-[Barlow] text-[#9CA3AF]">
+          {discipline
+            ? <><span className="text-[#E8E2D6] font-semibold">{discipline}</span>, first to {race} vs {target.player.full_name} (#{target.ranking.position}). They must answer within {expiryLabel}.</>
+            : 'Pick a discipline to send this challenge.'}
+        </p>
+
+        {/* Match fee reminder */}
+        <GlassCard className="p-4">
+          <div className="text-[#F59E0B] text-sm font-[Barlow] leading-relaxed">
+            💰 <strong>Match Fee: $5 per player.</strong> Use the envelope at the venue or pay digitally — you'll select your method when submitting the result.
+          </div>
+        </GlassCard>
+
+        {error && (
+          <div className="text-[#EF4444] text-sm font-[Barlow] text-center p-3 bg-[#EF4444]/10 rounded-lg border border-[#EF4444]/20">
+            {error}
+          </div>
         )}
-      </AnimatePresence>
+
+        <Button
+          variant="primary"
+          fullWidth
+          size="lg"
+          loading={sending}
+          disabled={!target?.player.is_active || !canSend}
+          style={{ opacity: target?.player.is_active && canSend ? 1 : 0.4, cursor: target?.player.is_active && canSend ? 'pointer' : 'not-allowed' }}
+          onClick={handleSend}
+        >
+          <Swords size={18} /> Send Challenge ⚔️
+        </Button>
+      </div>
     </div>
   );
 }
