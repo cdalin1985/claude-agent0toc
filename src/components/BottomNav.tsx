@@ -50,7 +50,7 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
         WebkitBackdropFilter: 'blur(28px)',
         borderTop: '1px solid rgba(255,255,255,0.07)',
         paddingBottom: 'max(env(safe-area-inset-bottom), 8px)',
-        paddingTop: '8px',
+        paddingTop: '6px',
       }}
     >
       {NAV_ITEMS.map((item) => {
@@ -70,35 +70,64 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
         // `List` is the hamburger icon. Lucide's `List` is a bulleted list. The
         // equivalent is `Menu`, and a name-for-name rename silently changes the
         // header icon.
-        const weight: PhosphorWeight = active ? 'fill' : 'regular';
+        // Active tab: solid icon on a red raised tile. Others: duotone on a
+        // dark tile. Shape and colour both change, so it never relies on colour
+        // alone.
+        const weight: PhosphorWeight = active ? 'fill' : 'duotone';
 
         return (
           <motion.button
             key={item.label}
             onClick={() => navigate(item.path)}
-            whileTap={{ scale: 0.88 }}
-            className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 min-w-[44px] min-h-[44px] relative"
+            whileTap={{ scale: 0.9 }}
+            className="flex flex-col items-center justify-center gap-0.5 px-2 py-0.5 min-w-[44px] min-h-[44px] relative"
             aria-label={item.label}
           >
-            {/* Active background pill */}
-            {active && (
-              <motion.div
-                layoutId="nav-active-bg"
-                className="absolute inset-0 rounded-xl"
-                style={{ background: 'rgba(198,40,40,0.1)' }}
-                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              />
-            )}
+            {/* Raised tile: every tab sits on one, so the five icons share the
+                same 32px box and line up on the same centre. */}
+            <div
+              className="relative flex items-center justify-center w-8 h-8 rounded-[10px]"
+              style={{
+                background: 'linear-gradient(180deg, #36363C 0%, #1B1B1F 100%)',
+                border: '1px solid rgba(255,255,255,0.07)',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.55), 0 2px 4px rgba(0,0,0,0.6)',
+              }}
+            >
+              {/* Red tile for the current screen, sliding between tabs */}
+              {active && (
+                <motion.div
+                  layoutId="nav-active-tile"
+                  className="absolute inset-0 rounded-[10px]"
+                  style={{
+                    background: 'linear-gradient(180deg, #EF5350 0%, #C62828 55%, #8E1B1B 100%)',
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.35), 0 3px 8px rgba(198,40,40,0.45)',
+                  }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                />
+              )}
 
-            <div className="relative">
+              {/* Gloss on the top half of the tile */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1/2 rounded-t-[10px]"
+                style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0))' }}
+              />
+
               <motion.div
-                animate={active ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+                className="relative flex items-center justify-center"
+                animate={active ? { scale: [1, 1.15, 1] } : { scale: 1 }}
                 transition={{ duration: 0.3, ease: 'easeOut' }}
               >
                 <Icon
-                  size={22}
+                  size={19}
                   weight={weight}
-                  style={{ color: active ? '#EF5350' : '#9CA3AF' }}
+                  style={{
+                    color: active ? '#FFFFFF' : '#B4BAC4',
+                    filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.6))',
+                    display: 'block',
+                  }}
                 />
               </motion.div>
 
@@ -111,7 +140,8 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
                     animate={{ scale: 1 }}
                     exit={{ scale: 0 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 20 }}
-                    className="absolute -top-1.5 -right-2 bg-[#C62828] text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
+                    className="absolute -top-2 -right-2 bg-[#C62828] text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
+                    style={{ boxShadow: '0 0 0 2px rgba(10,8,8,0.94)' }}
                   >
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </motion.span>
@@ -125,15 +155,6 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
             >
               {item.label}
             </span>
-
-            {/* Active dot */}
-            {active && (
-              <motion.div
-                layoutId="nav-dot"
-                className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#C62828]"
-                transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-              />
-            )}
           </motion.button>
         );
       })}

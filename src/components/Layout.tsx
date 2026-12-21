@@ -336,7 +336,8 @@ export const Layout: React.FC = () => {
         tabIndex={-1}
         className="relative z-10 focus:outline-none"
         style={{
-          paddingBottom: showNav ? '80px' : 0,
+          // Clears the taller bottom bar plus the iPhone home-indicator area.
+          paddingBottom: showNav ? 'calc(72px + max(env(safe-area-inset-bottom), 8px))' : 0,
           paddingTop: showNav ? '80px' : isOffline ? '36px' : 0,
           minHeight: '100svh',
         }}
