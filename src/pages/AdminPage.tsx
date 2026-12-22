@@ -78,7 +78,7 @@ export default function AdminPage() {
       {tab === 'players'    && <PlayersTab qc={qc} />}
       {tab === 'treasury'   && <TreasuryTab isSuperAdmin={profile?.role === 'super_admin'} />}
       {tab === 'rank1'      && <Rank1Tab isSuperAdmin={profile?.role === 'super_admin'} />}
-      {tab === 'settings'   && <SettingsTab />}
+      {tab === 'settings'   && <SettingsTab isSuperAdmin={profile?.role === 'super_admin'} />}
       {tab === 'audit'      && <AuditTab />}
     </div>
   );
@@ -1647,9 +1647,10 @@ type SettingsFieldProps = {
   // Every rule setting has a sensible floor of 1 except the reminder lead,
   // where 0 is how an admin turns reminders off.
   min?: number;
+  disabled?: boolean;
 };
 
-function SettingsField({ label, unit, value, onChange, min = 1 }: SettingsFieldProps) {
+function SettingsField({ label, unit, value, onChange, min = 1, disabled = false }: SettingsFieldProps) {
   return (
     <div className="flex items-center justify-between py-3 border-b border-white/5 last:border-0">
       <div>
@@ -1660,11 +1661,12 @@ function SettingsField({ label, unit, value, onChange, min = 1 }: SettingsFieldP
         type="number"
         min={min}
         value={value}
+        disabled={disabled}
         onChange={(event) => {
           const raw = event.target.value;
           onChange(raw === '' ? '' : Number(raw));
         }}
-        className="w-20 px-3 py-1.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Azeret_Mono] text-sm text-center focus:outline-none focus:border-[#C62828]"
+        className="w-20 px-3 py-1.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Azeret_Mono] text-sm text-center focus:outline-none focus:border-[#C62828] disabled:opacity-60"
       />
     </div>
   );
@@ -1737,7 +1739,7 @@ function PushDeliveryStatus() {
   );
 }
 
-function SettingsTab() {
+function SettingsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const qc = useQueryClient();
   const { data: settings } = useQuery<LeagueSettings>({
     queryKey: ['league-settings'],
@@ -1781,13 +1783,21 @@ function SettingsTab() {
     if (!window.confirm('Save these league rule changes?')) return;
     setSaving(true);
     setSaveError('');
-    const { error } = await supabase.from('league_settings').update(form).eq('id', settings.id);
+    // Asking for the row back is the only way to see a refusal: RLS lets only a
+    // super admin write settings, and it refuses by matching no rows rather than
+    // by raising an error, which this used to report as "Saved".
+    const { data, error } = await supabase.from('league_settings')
+      .update(form).eq('id', settings.id).select('id');
     setSaving(false);
     if (error) {
       // These values drive every rule check in the app. Reporting success on a
       // failed write would leave the admin believing the league runs on numbers
       // it does not.
       setSaveError(failureMessage("Could not save", error.message));
+      return;
+    }
+    if (!data?.length) {
+      setSaveError('Not saved. Only a super admin can change league rules.');
       return;
     }
     setEdits({});
@@ -1810,6 +1820,7 @@ function SettingsTab() {
             onChange={(value) => set(field.key, value)}
             unit={field.unit}
             min={field.min}
+            disabled={!isSuperAdmin}
           />
         ))}
       </GlassCard>
@@ -1819,9 +1830,13 @@ function SettingsTab() {
       {saveError && (
         <p className="text-[#EF4444] text-xs font-[Barlow] px-1">{saveError}</p>
       )}
-      <Button variant="primary" fullWidth loading={saving} disabled={!isDirty || hasBlankField} onClick={handleSave}>
-        {saved ? '✓ Saved' : 'Save Settings'}
-      </Button>
+      {isSuperAdmin ? (
+        <Button variant="primary" fullWidth loading={saving} disabled={!isDirty || hasBlankField} onClick={handleSave}>
+          {saved ? '✓ Saved' : 'Save Settings'}
+        </Button>
+      ) : (
+        <p className="text-[#9CA3AF] text-xs font-[Barlow] text-center">Only a super admin can change league rules.</p>
+      )}
     </div>
   );
 }
