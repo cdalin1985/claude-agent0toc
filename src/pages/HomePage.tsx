@@ -5,6 +5,7 @@ import { TrendingUp, AlertTriangle, DollarSign, X, Target, ChevronDown } from 'l
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../stores/authStore';
 import { useRankings } from '../hooks/useRankings';
+import { useLeagueSettings } from '../hooks/useLeagueSettings';
 import { BACKSTOP_POLL_MS } from '../lib/polling';
 import { supabase } from '../lib/supabase';
 import { PoolBall } from '../components/PoolBall';
@@ -129,10 +130,13 @@ export default function HomePage() {
 
   // #1 compliance
   const isRank1 = myRanking?.ranking.position === 1;
+  // Paused in Admin: the penalty will not fire, so don't count down to it.
+  const { data: leagueSettings } = useLeagueSettings();
+  const rank1Paused = leagueSettings?.rank1_enforcement_paused ?? false;
   const { data: rank1Compliance } = useQuery({
-    queryKey: ['rank1-compliance', player?.id],
+    queryKey: ['rank1-compliance', player?.id, rank1Paused],
     queryFn: async () => {
-      if (!player || !isRank1) return null;
+      if (!player || !isRank1 || rank1Paused) return null;
       // Every read in here throws, and this is the block where it matters most.
       //
       // The rule is "#1 must play a top-5 player twice per 30 days or be moved

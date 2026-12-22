@@ -427,6 +427,7 @@ export interface Database {
           match_play_days: number;
           challenge_weekly_limit: number;
           first_challenge_range: number;
+          rank1_enforcement_paused: boolean;
           updated_at: string;
         };
         Insert: Omit<Database['public']['Tables']['league_settings']['Row'], 'id' | 'updated_at'>;

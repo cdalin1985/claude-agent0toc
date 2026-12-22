@@ -13,6 +13,7 @@ import { QueryError } from '../components/QueryError';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { formatDateTime } from '../utils/time';
+import { isCalledOff } from '../lib/matchOutcome';
 import type { Match } from '../types/database';
 
 type DiscFilter = 'All' | '8 Ball' | '9 Ball' | '10 Ball';
@@ -125,6 +126,7 @@ export default function MatchesPage() {
             const myScore      = m.player1_id === player?.id ? m.player1_score : m.player2_score;
             const theirScore   = m.player1_id === player?.id ? m.player2_score : m.player1_score;
             const won          = m.winner_id === player?.id;
+            const calledOff    = isCalledOff(m);
 
             return (
               <motion.div
@@ -139,7 +141,7 @@ export default function MatchesPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-[Barlow] font-semibold text-[#E8E2D6] truncate">{opponentName}</span>
-                        <Badge variant={statusBadge(m.status) as never}>{m.status.replace('_', ' ')}</Badge>
+                        <Badge variant={calledOff ? 'default' : statusBadge(m.status) as never}>{calledOff ? 'called off' : m.status.replace('_', ' ')}</Badge>
                       </div>
                       <div className="text-[#9CA3AF] text-xs font-[Barlow]">
                         {m.discipline} · Race to {m.race_length} · {m.venue}
@@ -148,7 +150,7 @@ export default function MatchesPage() {
                         {formatDateTime(m.scheduled_at)}
                       </div>
                     </div>
-                    {(m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
+                    {!calledOff && (m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
                       <div className="text-right shrink-0">
                         <div className="font-[Azeret_Mono] font-bold text-2xl">
                           <span style={{ color: won ? '#22C55E' : '#EF4444' }}>{myScore}</span>
