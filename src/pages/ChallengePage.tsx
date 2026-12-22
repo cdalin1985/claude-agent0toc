@@ -33,6 +33,9 @@ export default function ChallengePage() {
   // setting and create-challenge stamps expires_at from that same setting, so
   // this reads it rather than restating it.
   const { data: leagueSettings } = useLeagueSettings();
+  // Read, not restated, for the same reason: this screen used to refuse anything
+  // under a typed-in 6 whatever the league had set in Admin.
+  const minRace = leagueSettings?.min_race ?? 5;
   const expiryDays = leagueSettings?.challenge_expiry_days ?? 2;
   const expiryLabel = expiryDays === 1 ? '24 hours' : expiryDays === 2 ? '48 hours' : `${expiryDays} days`;
 
@@ -87,8 +90,8 @@ export default function ChallengePage() {
     const n = parseInt(val, 10);
     if (!val || isNaN(n)) {
       setRaceError('Enter a race length.');
-    } else if (n < 6) {
-      setRaceError('Minimum race length is 6.');
+    } else if (n < minRace) {
+      setRaceError(`Minimum race length is ${minRace}.`);
     } else {
       setRaceError('');
       setRace(n);
@@ -96,7 +99,7 @@ export default function ChallengePage() {
   };
 
   const handleSend = async () => {
-    if (!discipline || raceError || race < 6) return;
+    if (!discipline || raceError || race < minRace) return;
     setSending(true);
     setError('');
     const { data: { session } } = await supabase.auth.getSession();
@@ -157,8 +160,8 @@ export default function ChallengePage() {
   // One screen, not a three-step wizard: discipline, race and the send button
   // are all visible together, so sending a challenge is pick, adjust, tap.
   // The send stays disabled until the same conditions the old Next buttons
-  // enforced are met (a discipline, a valid race >= 6, an active opponent).
-  const canSend = !!discipline && !raceError && race >= 6;
+  // enforced are met (a discipline, a race at or over the league minimum, an active opponent).
+  const canSend = !!discipline && !raceError && race >= minRace;
 
   return (
     <div className="min-h-screen px-4 pt-4 pb-8">
@@ -216,7 +219,7 @@ export default function ChallengePage() {
           <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-2">Race Length</h2>
           <div className="flex items-center justify-center gap-5">
             <button
-              onClick={() => { const n = Math.max(6, race - 1); setRace(n); setRaceInput(String(n)); setRaceError(''); }}
+              onClick={() => { const n = Math.max(minRace, race - 1); setRace(n); setRaceInput(String(n)); setRaceError(''); }}
               className="w-12 h-12 rounded-full bg-[#252525] border border-[#333] flex items-center justify-center active:scale-95 transition-transform"
               aria-label="Shorter race"
             >
@@ -227,7 +230,7 @@ export default function ChallengePage() {
                 type="number"
                 value={raceInput}
                 onChange={(e) => handleRaceChange(e.target.value)}
-                min={6}
+                min={minRace}
                 className="w-full text-center bg-transparent font-[Azeret_Mono] font-bold text-5xl text-[#E8E2D6] focus:outline-none"
               />
             </div>
@@ -243,7 +246,7 @@ export default function ChallengePage() {
             {raceError || `First to ${race} wins`}
           </div>
           <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1 flex items-center justify-center gap-1">
-            Minimum race to 6 · No maximum
+            Minimum race to {minRace} · No maximum
             <CoachTip id="race.min" size={12} />
           </div>
         </GlassCard>

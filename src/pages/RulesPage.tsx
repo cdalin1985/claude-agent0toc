@@ -44,7 +44,7 @@ export default function RulesPage() {
     staleTime: 5 * 60_000,
   });
 
-  const minRace        = settings?.min_race ?? 6;
+  const minRace        = settings?.min_race ?? 5;
   const range          = settings?.challenge_range ?? 5;
   const firstRange     = settings?.first_challenge_range ?? 10;
   const cooldownHours  = settings?.cooldown_hours ?? 24;

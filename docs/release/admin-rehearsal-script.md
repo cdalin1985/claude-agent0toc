@@ -617,10 +617,10 @@ tab in the scribe log.
 > should see a record of it."
 
 **Exact app actions:**
-1. Chase: Admin → Settings → bump `min_race` from 6 to 7. Save.
+1. Chase: Admin → Settings → bump `min_race` from 5 to 7. Save.
 2. Frank: try to issue a race-6 challenge.
 3. Confirm Edge Function refuses with the updated minimum.
-4. Chase: revert `min_race` to 6.
+4. Chase: revert `min_race` to 5.
 
 **Expected response:**
 - Step 1: settings save; admin sees "✓ Saved".
@@ -630,7 +630,7 @@ tab in the scribe log.
 
 **Watch for:**
 - Settings cache that does not invalidate after the save.
-- Refusal message that still mentions race length 6.
+- Refusal message that still mentions race length 5.
 
 **Failure signals:**
 - A race-6 challenge succeeds after the change.
@@ -638,7 +638,7 @@ tab in the scribe log.
 **Scribe prompts:**
 - "Were any other settings exposed that we don't want admins editing?"
 
-**Cleanup:** make sure `min_race` is back at 6.
+**Cleanup:** make sure `min_race` is back at 5.
 
 ---
 

@@ -153,7 +153,7 @@ serve(async (req) => {
       .select('min_race, max_race, challenge_range, first_challenge_range, challenge_expiry_days, challenge_weekly_limit')
       .single();
 
-    const minRace = settings?.min_race ?? 6;
+    const minRace = settings?.min_race ?? 5;
     const maxRace = settings?.max_race;
     const challengeRange = settings?.challenge_range ?? 5;
     const firstChallengeRange = settings?.first_challenge_range ?? 10;
