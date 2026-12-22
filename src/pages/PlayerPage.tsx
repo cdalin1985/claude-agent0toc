@@ -69,6 +69,9 @@ export default function PlayerPage() {
         .select('*')
         .or(`player1_id.eq.${id},player2_id.eq.${id}`)
         .in('status', ['confirmed', 'resolved'])
+        // A wash or a no-show closes the unplayed match as 'resolved' with no
+        // winner. It is not part of anybody's record.
+        .not('winner_id', 'is', null)
         .order('completed_at', { ascending: false })
         .limit(20);
       if (error) throw error;

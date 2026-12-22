@@ -186,7 +186,7 @@ These rules are checked server-side, so they hold whether or not you go through 
 | First challenge up to 10 spots | Yes |
 | Then up to 5 spots; top 10 up or down 5 | Yes |
 | #1 may challenge anyone | Yes |
-| #1 plays top 5 twice per 30 days, or drops to #10 | Yes, checked twice daily |
+| #1 plays top 5 twice per 30 days, or drops to #10 | Yes, checked twice daily — unless a super admin pauses it in Admin → Rank #1, because it only counts matches recorded in the app |
 | Play your first challenger before any other | Yes — one live challenge per player, each direction |
 | Respond within 48 hours | Yes, swept every 15 minutes |
 | Match played within 10 days of acceptance | Yes, swept daily; overdue is ruled a wash |

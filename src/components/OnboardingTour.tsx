@@ -23,7 +23,7 @@ const STEPS = [
   {
     icon: '⚙️',
     title: 'Make it yours',
-    body: 'In Settings: upload a photo, write a bio, pick a theme, and turn on push notifications so you never miss a challenge.',
+    body: 'In Settings: upload a photo, write a bio, pick an accent colour, and turn on push notifications so you never miss a challenge.',
   },
 ];
 

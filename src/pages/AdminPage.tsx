@@ -7,6 +7,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { failureMessage } from '../lib/humanError';
+import { useLeagueSettings } from '../hooks/useLeagueSettings';
 import { useAuthStore } from '../stores/authStore';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
@@ -19,7 +20,7 @@ import { fetchTreasurySnapshot, formatCents, ledgerSignFor } from '../lib/treasu
 
 type TabKey = 'disputes' | 'challenges' | 'matches' | 'rankings' | 'players' | 'treasury' | 'rank1' | 'settings' | 'audit';
 type ChallengeRow = Challenge & { match_id: string | null };
-type RankRow = { id: string; player_id: string; position: number; full_name: string };
+type RankRow = { id: string; player_id: string; position: number; full_name: string; is_active: boolean };
 
 export default function AdminPage() {
   const { profile } = useAuthStore();
@@ -75,7 +76,7 @@ export default function AdminPage() {
       {tab === 'matches'    && <MatchesAdminTab qc={qc} />}
       {tab === 'rankings'   && <RankingsTab qc={qc} />}
       {tab === 'players'    && <PlayersTab qc={qc} />}
-      {tab === 'treasury'   && <TreasuryTab />}
+      {tab === 'treasury'   && <TreasuryTab isSuperAdmin={profile?.role === 'super_admin'} />}
       {tab === 'rank1'      && <Rank1Tab isSuperAdmin={profile?.role === 'super_admin'} />}
       {tab === 'settings'   && <SettingsTab />}
       {tab === 'audit'      && <AuditTab />}
@@ -187,7 +188,16 @@ function DisputesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
           <div className="text-[#E8E2D6] font-[Barlow] text-sm font-semibold mb-0.5">
             {getName(m.player1_id)} vs {getName(m.player2_id)}
           </div>
-          <div className="text-[#E8E2D6] font-[Barlow] text-sm mb-1">Score: {m.player1_score}–{m.player2_score}</div>
+          {/* Both claims, not just the scoreboard. The scoreboard is whatever the
+              scorekeeper left on it, which is one side of the argument. */}
+          {[
+            { id: m.player1_id, p1: m.player1_submitted_player1_score, p2: m.player1_submitted_player2_score },
+            { id: m.player2_id, p1: m.player2_submitted_player1_score, p2: m.player2_submitted_player2_score },
+          ].map((claim) => (
+            <div key={claim.id} className="text-[#E8E2D6] font-[Barlow] text-sm mb-1">
+              {getName(claim.id)} says {claim.p1 === null || claim.p2 === null ? 'nothing yet' : `${claim.p1}–${claim.p2}`}
+            </div>
+          ))}
           <div className="text-[#9CA3AF] text-xs font-[Barlow] mb-3">{m.discipline} · Race to {m.race_length} · {m.venue}</div>
           {resolving === m.id ? (
             <div className="space-y-3">
@@ -418,7 +428,12 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     return <QueryError title="Couldn’t load challenges" onRetry={() => refetchChallenges()} retrying={challengesFetching} />;
   }
 
-  if (challenges.length === 0) {
+  // A decline stays listed while it can still be reversed. A forfeit an admin
+  // forced is finished: it has no forfeiture event, and offering Cancel and
+  // Force Forfeit on it again could only do damage.
+  const actionable = challenges.filter((c) => c.status !== 'forfeited' || activeForfeitChallengeIds.has(c.id));
+
+  if (actionable.length === 0) {
     return (
       <div className="text-center py-12">
         <div className="text-4xl mb-3">✅</div>
@@ -430,7 +445,7 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
 
   return (
     <div className="space-y-3">
-      {challenges.map((c) => (
+      {actionable.map((c) => (
         <GlassCard key={c.id} className="p-4">
           <div className="flex items-center justify-between mb-2">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
@@ -707,16 +722,19 @@ function RankingsTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     queryFn: async () => {
       const [{ data: ranks, error: ranksError }, { data: pls, error: plsError }] = await Promise.all([
         supabase.from('rankings').select('id, player_id, position').order('position'),
-        supabase.from('players').select('id, full_name').eq('is_active', true),
+        // Everybody, active or not. An inactive member keeps their spot, so
+        // leaving them out labelled a real player "Unknown" on the one screen
+        // that rewrites the whole order.
+        supabase.from('players').select('id, full_name, is_active'),
       ]);
       // The rank order is the ladder. Rendering a partial or empty one as if it
       // were real invites an admin to "fix" it and save a corrupted order.
       if (ranksError) throw ranksError;
       if (plsError) throw plsError;
-      return (ranks ?? []).map((r) => ({
-        ...r,
-        full_name: (pls ?? []).find((p) => p.id === r.player_id)?.full_name ?? 'Unknown',
-      }));
+      return (ranks ?? []).map((r) => {
+        const p = (pls ?? []).find((pl) => pl.id === r.player_id);
+        return { ...r, full_name: p?.full_name ?? 'Unknown', is_active: p?.is_active ?? true };
+      });
     },
   });
 
@@ -813,6 +831,7 @@ function RankingsTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
               <span className="font-[Barlow] font-semibold text-sm text-[#E8E2D6] flex-1 truncate">
                 {r.full_name}
               </span>
+              {!r.is_active && <Badge variant="default">Inactive</Badge>}
               {changed && (
                 <span className="text-[#F59E0B] text-xs font-[Azeret_Mono] shrink-0">
                   was {original?.position}
@@ -1347,7 +1366,7 @@ function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
 
 // ─── Treasury ────────────────────────────────────────────────────────────────
 
-function TreasuryTab() {
+function TreasuryTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const qc = useQueryClient();
   const [entryType, setEntryType] = useState<'credit' | 'debit'>('credit');
   const [amount, setAmount]       = useState('');
@@ -1400,7 +1419,11 @@ function TreasuryTab() {
         </div>
       </GlassCard>
 
-      <GlassCard className="p-4">
+      {!isSuperAdmin && (
+        <p className="text-[#9CA3AF] text-xs font-[Barlow] text-center">Only a super admin can add entries.</p>
+      )}
+
+      {isSuperAdmin && <GlassCard className="p-4">
         <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Add Entry</h2>
         <div className="space-y-3">
           <div className="flex gap-2">
@@ -1418,7 +1441,7 @@ function TreasuryTab() {
           {error && <p className="text-[#EF4444] text-xs font-[Barlow]">{error}</p>}
           <Button variant="primary" fullWidth loading={loading} onClick={handleAdd} disabled={!amount || !desc}>Add Entry</Button>
         </div>
-      </GlassCard>
+      </GlassCard>}
 
       <div className="space-y-2">
         {entries.map((entry) => {
@@ -1463,6 +1486,28 @@ type Rank1Status = {
 function Rank1Tab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const [status, setStatus] = useState<Rank1Status | null>(null);
   const [loading, setLoading] = useState(false);
+  const qc = useQueryClient();
+  const { data: settings } = useLeagueSettings();
+  const paused = settings?.rank1_enforcement_paused ?? false;
+  const [savingPause, setSavingPause] = useState(false);
+  const [pauseError, setPauseError]   = useState('');
+
+  const setPaused = async (next: boolean) => {
+    if (!settings) return;
+    setSavingPause(true);
+    setPauseError('');
+    // RLS lets only a super admin write settings, and it refuses by matching no
+    // rows rather than by raising an error. Asking for the row back is what tells
+    // a refusal from a save.
+    const { data, error } = await supabase.from('league_settings')
+      .update({ rank1_enforcement_paused: next }).eq('id', settings.id).select('id');
+    setSavingPause(false);
+    if (error || !data?.length) {
+      setPauseError(error ? failureMessage('Could not change that', error.message) : 'Only a super admin can change this.');
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ['league-settings'] });
+  };
 
   const callFn = async (enforce: boolean) => {
     setLoading(true);
@@ -1495,6 +1540,24 @@ function Rank1Tab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
             <Button variant="danger" fullWidth loading={loading} onClick={() => callFn(true)}>Enforce Now</Button>
           )}
         </div>
+        {settings && (
+          <div className="mt-4 pt-4 border-t border-[#333]">
+            <p className="text-[#E8E2D6] text-sm font-[Barlow] font-semibold">
+              {paused ? 'The automatic drop is paused' : 'The automatic drop is on'}
+            </p>
+            <p className="text-[#9CA3AF] text-xs font-[Barlow] mt-1 mb-3">
+              {paused
+                ? 'Nobody is moved off #1 for missing matches. Turning it back on gives #1 a fresh 30 days.'
+                : 'It only counts matches recorded in the app. Pause it while results are kept somewhere else.'}
+            </p>
+            {pauseError && <p role="alert" className="text-[#EF4444] text-xs font-[Barlow] mb-3">{pauseError}</p>}
+            {isSuperAdmin && (
+              <Button variant="secondary" fullWidth loading={savingPause} onClick={() => setPaused(!paused)}>
+                {paused ? 'Turn It Back On' : 'Pause It'}
+              </Button>
+            )}
+          </div>
+        )}
       </GlassCard>
 
       {status && (

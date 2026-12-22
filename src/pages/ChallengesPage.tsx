@@ -377,15 +377,19 @@ export default function ChallengesPage() {
 
   // 'accepted' means the two are still agreeing on when and where, so a
   // challenge sits in Incoming while the reply is owed by this player.
-  const incoming = challenges.filter((c) => c.challenged_id === player?.id && ['pending', 'accepted'].includes(c.status));
+  // Every status has to land in one of these three. 'scheduled' was in outgoing
+  // only, so agreeing a time made the challenge vanish for the player who had
+  // been challenged, and 'resolved' was in none of them.
+  const incoming = challenges.filter((c) => c.challenged_id === player?.id && ['pending', 'accepted', 'scheduled'].includes(c.status));
   const outgoing = challenges.filter((c) => c.challenger_id === player?.id && ['pending', 'accepted', 'scheduled'].includes(c.status));
-  const history  = challenges.filter((c) => ['confirmed', 'declined', 'expired', 'forfeited', 'cancelled', 'in_progress', 'submitted'].includes(c.status));
+  const history  = challenges.filter((c) => ['confirmed', 'declined', 'expired', 'forfeited', 'cancelled', 'in_progress', 'submitted', 'disputed', 'resolved'].includes(c.status));
 
   const statusBadge = (status: string): 'pending' | 'win' | 'loss' | 'default' => {
     const map: Record<string, 'pending' | 'win' | 'loss' | 'default'> = {
       pending: 'pending', accepted: 'win', scheduled: 'pending',
       declined: 'loss', expired: 'default', forfeited: 'loss', cancelled: 'default',
       confirmed: 'win', in_progress: 'pending', submitted: 'pending',
+      disputed: 'loss', resolved: 'default',
     };
     return map[status] ?? 'default';
   };
