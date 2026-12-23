@@ -41,7 +41,7 @@ These are enforced server-side in `create-challenge`.
 - [ ] **Regular (non-top-10):** only **up to 5 spots above**; down/farther is rejected
 - [ ] **Top 10:** **±5 spots** allowed
 - [ ] **Rank #1:** may challenge **anyone**
-- [ ] **Minimum race = 6:** race < 6 rejected with a clear error
+- [ ] **Minimum race = 5:** race < 5 rejected with a clear error
 - [ ] **Weekly limit:** max **2 challenges per rolling 7 days**
 - [ ] **One active outgoing challenge** at a time
 - [ ] **Post-loss cooldown (24h):** challenging up during cooldown is blocked with the unlock time

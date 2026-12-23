@@ -8,7 +8,7 @@ const read = (path) => readFileSync(join(root, path), 'utf8');
 
 const selfEscalationMigration = read('supabase/migrations/20260625000000_fix_self_escalation_rls.sql');
 const escalationTrigger = read('supabase/migrations/20260625030000_guard_privilege_escalation_trigger.sql');
-const raceCapMigration = read('supabase/migrations/20260625020000_remove_race_length_max_cap.sql');
+const raceCapMigration = read('supabase/migrations/20261222235632_minimum_race_5.sql');
 const perfIndexes = read('supabase/migrations/20260625010000_add_performance_indexes.sql');
 const sendPush = read('supabase/functions/send-push/index.ts');
 const createChallenge = read('supabase/functions/create-challenge/index.ts');
@@ -79,11 +79,11 @@ test('send-push rejects unauthenticated callers', () => {
   assert.match(sendPush, /Unauthorized/);
 });
 
-// --- Canon: race length min 6, no maximum (PR #29 fix) ---
+// --- Canon: race length min 5, no maximum ---
 
 test('race-length DB constraint enforces the minimum but keeps no maximum cap', () => {
-  assert.match(raceCapMigration, /ALTER TABLE challenges DROP CONSTRAINT IF EXISTS challenges_race_length_check/i);
-  assert.match(raceCapMigration, /CHECK \(race_length >= 6\)/i);
+  assert.match(raceCapMigration, /ALTER TABLE public\.challenges DROP CONSTRAINT IF EXISTS challenges_race_length_check/i);
+  assert.match(raceCapMigration, /CHECK \(race_length >= 5\)/i);
   // The reintroduced upper bound must be gone from the constraint definition
   // (ignore SQL comment lines, which reference the old cap for context).
   const sql = raceCapMigration.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
