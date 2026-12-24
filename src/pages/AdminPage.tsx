@@ -609,9 +609,8 @@ function MatchesAdminTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
       const { data, error } = await supabase
         .from('matches')
         .select('*')
-        // 'confirming' is included so a match stranded mid-confirmation is visible
-        // here and can be force-completed. Without it the row is invisible to every
-        // admin surface and only recoverable with direct SQL.
+        // Nothing writes 'confirming' any more, but a match an older version left
+        // there must stay visible, or only direct SQL could recover it.
         .in('status', ['scheduled', 'in_progress', 'submitted', 'confirming'])
         .order('created_at', { ascending: false });
       if (error) throw error;

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { sendPush } from '../_shared/sendPush.ts';
@@ -191,32 +190,20 @@ async function recordSubmittedMatchFees(
   }
 }
 
-/**
- * README, "After a Match":
- *   win as the lower seed  -> "You must wait 24 hours before challenging up again."
- *   lose                   -> "You must either defend your new position or wait 24 hours..."
- *   defend as higher seed  -> "You can challenge up immediately"
- *
- * So the loser always cools down, and the winner only when the win moved them up
- * the list. Previously only the loser ever got one, which let a challenger climb
- * and immediately challenge again. `climberId` is null on a successful defence.
- *
- * The rule has exactly one implementation — the apply_post_match_cooldowns SQL
- * function — because it was previously written three times in three languages
- * with three different answers, and the decline-forfeit path had drifted into
- * leaving a climbing challenger free to challenge up again immediately.
- */
-async function createPostMatchCooldowns(
-  supabase: ReturnType<typeof createClient>,
-  loserId: string,
-  climberId: string | null,
-): Promise<void> {
-  const { error } = await supabase.rpc('apply_post_match_cooldowns', {
-    p_loser_id: loserId,
-    p_climber_id: climberId,
-  });
-  if (error) throw error;
-}
+type RankChange = { winnerOld: number; winnerNew: number; loserOld: number; loserNew: number };
+
+/** What confirm_match_result returns. `applied: false` means another request already settled the match. */
+type ConfirmOutcome =
+  | { applied: false; status: string }
+  | {
+    applied: true;
+    winnerId: string;
+    loserId: string;
+    winnerScore: number;
+    loserScore: number;
+    /** Null when the higher seed defended and nobody moved. */
+    rankChange: RankChange | null;
+  };
 
 async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
   const { data: settings } = await supabase
@@ -258,193 +245,73 @@ async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
   }
 }
 
-/**
- * Updates one of the "stats split by something" tables — by discipline, or by
- * venue. They carry the same columns and the same rules, so they share one
- * implementation: two copies of this would drift the first time someone fixed a
- * streak bug in only one of them.
- *
- * participants is [playerId, isWinner, isChallenger] per player.
- */
-async function updateSplitStats(
-  supabase: ReturnType<typeof createClient>,
-  table: 'player_discipline_stats' | 'player_venue_stats',
-  keyColumn: 'discipline' | 'venue',
-  keyValue: string,
-  participants: [string, boolean, boolean][],
-  raceLength: number,
-): Promise<void> {
-  const seeds = await Promise.all(
-    participants.map(([pid]) =>
-      supabase.from(table).upsert({ player_id: pid, [keyColumn]: keyValue }, { onConflict: `player_id,${keyColumn}`, ignoreDuplicates: true }),
-    ),
-  );
-  for (const seed of seeds) {
-    if (seed.error) throw seed.error;
-  }
-
-  const rows = await Promise.all(
-    participants.map(([pid]) => supabase.from(table).select('*').eq('player_id', pid).eq(keyColumn, keyValue).single()),
-  );
-
-  const updates = participants
-    .map(([pid, isWinner, isChallenger], i) => {
-      const s = rows[i].data;
-      if (!s) return null;
-      const newStreak = isWinner ? (s.current_streak >= 0 ? s.current_streak + 1 : 1) : 0;
-      return supabase.from(table).update({
-        matches_played: s.matches_played + 1,
-        wins: isWinner ? s.wins + 1 : s.wins,
-        losses: isWinner ? s.losses : s.losses + 1,
-        current_streak: newStreak,
-        best_streak: isWinner ? Math.max(s.best_streak, newStreak) : s.best_streak,
-        challenger_wins: isWinner && isChallenger ? s.challenger_wins + 1 : s.challenger_wins,
-        defender_wins: isWinner && !isChallenger ? s.defender_wins + 1 : s.defender_wins,
-        total_race_length: s.total_race_length + raceLength,
-        updated_at: new Date().toISOString(),
-      }).eq('player_id', pid).eq(keyColumn, keyValue);
-    })
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-
-  for (const result of await Promise.all(updates)) {
-    if (result.error) throw result.error;
-  }
+/** Moves a submitted match to disputed. False when another request already settled it. */
+async function claimAsDisputed(supabase: ReturnType<typeof createClient>, matchId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('matches')
+    .update({ status: 'disputed' })
+    .eq('id', matchId)
+    .eq('status', 'submitted')
+    .select('id');
+  if (error) throw error;
+  return Boolean(data?.length);
 }
 
-async function confirmResult(
+/**
+ * Tells everyone about a match that is already confirmed.
+ *
+ * Runs after the result is committed, so nothing here may fail the request: the
+ * player would be told to try again for a result that already counted. Each step
+ * logs its own failure and the rest still run.
+ */
+async function announceConfirmedResult(
   supabase: ReturnType<typeof createClient>,
   matchId: string,
-  winnerId: string,
-  loserId: string,
-  p1Score: number,
-  p2Score: number,
-  match: { discipline: string; venue: string | null; race_length: number; player1_id: string; player2_id: string; challenge_id: string },
-) {
-  const { error: matchError } = await supabase.from('matches').update({ status: 'confirmed', winner_id: winnerId, loser_id: loserId, player1_score: p1Score, player2_score: p2Score, completed_at: new Date().toISOString() }).eq('id', matchId);
-  if (matchError) throw matchError;
-
-  const { error: challengeError } = await supabase.from('challenges').update({ status: 'confirmed' }).eq('id', match.challenge_id);
-  if (challengeError) throw challengeError;
-
-  const [winnerRank, loserRank] = await Promise.all([
-    supabase.from('rankings').select('position, rank1_since').eq('player_id', winnerId).single(),
-    supabase.from('rankings').select('position').eq('player_id', loserId).single(),
-  ]);
-  // The match is already marked confirmed by this point. Swallowing a read
-  // failure here would silently skip the ranking cascade, both players' stats
-  // AND the cooldowns — leaving a confirmed match that changed nothing.
-  if (winnerRank.error) throw winnerRank.error;
-  if (loserRank.error) throw loserRank.error;
-  const winnerIsChallenger = match.player1_id === winnerId;
-  // Captured when a win causes a ranking swap, so the League Journal can report the move.
-  let rankChange: { winnerOld: number; winnerNew: number; loserOld: number; loserNew: number } | null = null;
-
-  if (winnerRank.data && loserRank.data) {
-    const wPos = winnerRank.data.position;
-    const lPos = loserRank.data.position;
-    let winnerCurrentPosition = wPos;
-    if (wPos > lPos) {
-      const { error: cascadeError } = await supabase.rpc('cascade_ranking_after_win', { p_winner_id: winnerId, p_loser_id: loserId });
-      if (cascadeError) throw cascadeError;
-
-      const [{ data: refreshedWinnerRank, error: refreshedWinnerRankError }, { data: refreshedLoserRank }] = await Promise.all([
-        supabase.from('rankings').select('position').eq('player_id', winnerId).single(),
-        supabase.from('rankings').select('position').eq('player_id', loserId).single(),
-      ]);
-      if (refreshedWinnerRankError) throw refreshedWinnerRankError;
-      winnerCurrentPosition = refreshedWinnerRank?.position ?? winnerCurrentPosition;
-      rankChange = {
-        winnerOld: wPos,
-        winnerNew: winnerCurrentPosition,
-        loserOld: lPos,
-        loserNew: refreshedLoserRank?.position ?? lPos,
-      };
-
-      if (lPos === 1 && !winnerRank.data.rank1_since) {
-        const { error: rank1Error } = await supabase.from('rankings').update({ rank1_since: new Date().toISOString() }).eq('player_id', winnerId);
-        if (rank1Error) throw rank1Error;
-      }
+  { winnerId, loserId, winnerScore, loserScore, rankChange }: Extract<ConfirmOutcome, { applied: true }>,
+): Promise<void> {
+  const step = async (name: string, run: () => PromiseLike<{ error: { message: string } | null } | void>) => {
+    try {
+      const result = await run();
+      if (result?.error) throw new Error(result.error.message);
+    } catch (e) {
+      console.error(`[submit-result] match ${matchId} is confirmed, but ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
-
-    const [winnerStats, loserStats] = await Promise.all([
-      supabase.from('player_season_stats').select('*').eq('player_id', winnerId).single(),
-      supabase.from('player_season_stats').select('*').eq('player_id', loserId).single(),
-    ]);
-    if (winnerStats.data) {
-      const s = winnerStats.data;
-      const newStreak = s.current_streak >= 0 ? s.current_streak + 1 : 1;
-      const bestRank = s.best_rank_achieved === null || winnerCurrentPosition < s.best_rank_achieved ? winnerCurrentPosition : s.best_rank_achieved;
-      const { error: winnerStatsError } = await supabase.from('player_season_stats').update({ wins: s.wins + 1, matches_played: s.matches_played + 1, current_streak: newStreak, best_streak: Math.max(s.best_streak, newStreak), challenger_wins: winnerIsChallenger ? s.challenger_wins + 1 : s.challenger_wins, defender_wins: !winnerIsChallenger ? s.defender_wins + 1 : s.defender_wins, best_rank_achieved: bestRank }).eq('player_id', winnerId);
-      if (winnerStatsError) throw winnerStatsError;
-    }
-
-    if (loserStats.data) {
-      const s = loserStats.data;
-      const { error: loserStatsError } = await supabase.from('player_season_stats').update({ losses: s.losses + 1, matches_played: s.matches_played + 1, current_streak: 0 }).eq('player_id', loserId);
-      if (loserStatsError) throw loserStatsError;
-    }
-  }
-
-  // rankChange is set only when the win actually moved the winner up the list,
-  // which is exactly the case the README puts a cooldown on.
-  await createPostMatchCooldowns(supabase, loserId, rankChange ? winnerId : null);
-
-  const participants = [[winnerId, true, winnerIsChallenger], [loserId, false, !winnerIsChallenger]] as [string, boolean, boolean][];
-
-  await updateSplitStats(supabase, 'player_discipline_stats', 'discipline', match.discipline, participants, match.race_length);
-
-  // Required: stats "itemized by venue and discipline". Venue is nullable on
-  // older rows, so skip rather than write a stats bucket named "null".
-  if (match.venue) {
-    await updateSplitStats(supabase, 'player_venue_stats', 'venue', match.venue, participants, match.race_length);
-  }
+  };
 
   const [wp, lp] = await Promise.all([
     supabase.from('players').select('full_name').eq('id', winnerId).single(),
     supabase.from('players').select('full_name').eq('id', loserId).single(),
   ]);
 
-  const winnerScore = winnerId === match.player1_id ? p1Score : p2Score;
-  const loserScore = winnerId === match.player1_id ? p2Score : p1Score;
-
-  const { error: notificationError } = await supabase.from('notifications').insert([
+  await step('notifying the players', () => supabase.from('notifications').insert([
     { player_id: winnerId, type: 'result_confirmed', title: '🏆 Match confirmed — Victory!', body: `Final: ${winnerScore}–${loserScore}`, reference_id: matchId, reference_type: 'match' },
     { player_id: loserId, type: 'result_confirmed', title: '📊 Match confirmed', body: `Final: ${winnerScore}–${loserScore}`, reference_id: matchId, reference_type: 'match' },
-  ]);
-  if (notificationError) throw notificationError;
+  ]));
   await Promise.all([
     sendPush(supabase, winnerId, '🏆 Match confirmed — Victory!', `Final: ${winnerScore}–${loserScore}`, `/match/${matchId}`, 'result_confirmed'),
     sendPush(supabase, loserId, '📊 Match confirmed', `Final: ${winnerScore}–${loserScore}`, `/match/${matchId}`, 'result_confirmed'),
   ]);
-  const { error: activityError } = await supabase.from('activity_feed').insert({ event_type: 'match_confirmed', headline: `${wp.data?.full_name} def. ${lp.data?.full_name} · ${winnerScore}–${loserScore}`, actor_player_id: winnerId });
-  if (activityError) throw activityError;
+  await step('the activity feed entry', () => supabase.from('activity_feed').insert({ event_type: 'match_confirmed', headline: `${wp.data?.full_name} def. ${lp.data?.full_name} · ${winnerScore}–${loserScore}`, actor_player_id: winnerId }));
 
   // Report any ranking movement to the League Journal.
-  if (rankChange && (rankChange.winnerNew !== rankChange.winnerOld || rankChange.loserNew !== rankChange.loserOld)) {
-    const rankEvents = [];
-    if (rankChange.winnerNew !== rankChange.winnerOld) {
-      rankEvents.push({
+  if (rankChange) {
+    await step('the ranking feed entries', () => supabase.from('activity_feed').insert([
+      {
         event_type: 'rank_change',
         headline: `${wp.data?.full_name} climbed to #${rankChange.winnerNew} (from #${rankChange.winnerOld})`,
         detail: 'Moved up after a match win',
         actor_player_id: winnerId,
-      });
-    }
-    if (rankChange.loserNew !== rankChange.loserOld) {
-      rankEvents.push({
+      },
+      {
         event_type: 'rank_change',
         headline: `${lp.data?.full_name} moved to #${rankChange.loserNew} (from #${rankChange.loserOld})`,
         detail: 'Adjusted after a match loss',
         actor_player_id: loserId,
-      });
-    }
-    if (rankEvents.length > 0) {
-      const { error: rankEventError } = await supabase.from('activity_feed').insert(rankEvents);
-      if (rankEventError) throw rankEventError;
-    }
+      },
+    ]));
   }
 
-  await checkRank1Compliance(supabase);
+  await step('the Rank #1 obligation check', () => checkRank1Compliance(supabase));
 }
 
 serve(async (req) => {
@@ -473,64 +340,68 @@ serve(async (req) => {
     if (!isP1 && !isP2) return new Response(JSON.stringify({ error: 'Not a participant.' }), { status: 403, headers: cors });
 
     const alreadySubmitted = isP1 ? match.player1_submitted : match.player2_submitted;
+    // Both results are in but the match is still 'submitted': the confirmation
+    // rolled back last time. Let either player's retry finish the job.
+    const awaitingConfirmation = match.status === 'submitted' && match.player1_submitted && match.player2_submitted;
     if (alreadySubmitted) {
-      return new Response(JSON.stringify({
+      if (!awaitingConfirmation) return new Response(JSON.stringify({
         error: 'You have already submitted your result. Waiting on your opponent to submit theirs.',
       }), { status: 409, headers: cors });
     }
 
-    const submissionUpdates: Record<string, unknown> = { status: 'submitted' };
-    const submittedAt = new Date().toISOString();
-    const submittedFlagColumn = isP1 ? 'player1_submitted' : 'player2_submitted';
-    if (isP1) {
-      submissionUpdates.player1_submitted = true;
-      submissionUpdates.player1_submitted_winner_id = winner_id;
-      submissionUpdates.player1_submitted_player1_score = final_score_player1;
-      submissionUpdates.player1_submitted_player2_score = final_score_player2;
-      submissionUpdates.player1_submitted_at = submittedAt;
-      if (normalizedPayment) submissionUpdates.player1_payment_method = normalizedPayment;
-    } else {
-      submissionUpdates.player2_submitted = true;
-      submissionUpdates.player2_submitted_winner_id = winner_id;
-      submissionUpdates.player2_submitted_player1_score = final_score_player1;
-      submissionUpdates.player2_submitted_player2_score = final_score_player2;
-      submissionUpdates.player2_submitted_at = submittedAt;
-      if (normalizedPayment) submissionUpdates.player2_payment_method = normalizedPayment;
-    }
+    if (!awaitingConfirmation) {
+      const submissionUpdates: Record<string, unknown> = { status: 'submitted' };
+      const submittedAt = new Date().toISOString();
+      const submittedFlagColumn = isP1 ? 'player1_submitted' : 'player2_submitted';
+      if (isP1) {
+        submissionUpdates.player1_submitted = true;
+        submissionUpdates.player1_submitted_winner_id = winner_id;
+        submissionUpdates.player1_submitted_player1_score = final_score_player1;
+        submissionUpdates.player1_submitted_player2_score = final_score_player2;
+        submissionUpdates.player1_submitted_at = submittedAt;
+        if (normalizedPayment) submissionUpdates.player1_payment_method = normalizedPayment;
+      } else {
+        submissionUpdates.player2_submitted = true;
+        submissionUpdates.player2_submitted_winner_id = winner_id;
+        submissionUpdates.player2_submitted_player1_score = final_score_player1;
+        submissionUpdates.player2_submitted_player2_score = final_score_player2;
+        submissionUpdates.player2_submitted_at = submittedAt;
+        if (normalizedPayment) submissionUpdates.player2_payment_method = normalizedPayment;
+      }
 
-    const { data: submittedRows, error: submissionError } = await supabase
-      .from('matches')
-      .update(submissionUpdates)
-      .eq('id', match_id)
-      .eq(submittedFlagColumn, false)
-      .in('status', ['scheduled', 'in_progress', 'submitted'])
-      .select('id');
-    if (submissionError) throw submissionError;
-    if (!submittedRows?.length) {
-      return new Response(JSON.stringify({
-        error: 'You have already submitted your result. Waiting on your opponent to submit theirs.',
-      }), { status: 409, headers: cors });
+      const { data: submittedRows, error: submissionError } = await supabase
+        .from('matches')
+        .update(submissionUpdates)
+        .eq('id', match_id)
+        .eq(submittedFlagColumn, false)
+        .in('status', ['scheduled', 'in_progress', 'submitted'])
+        .select('id');
+      if (submissionError) throw submissionError;
+      if (!submittedRows?.length) {
+        return new Response(JSON.stringify({
+          error: 'You have already submitted your result. Waiting on your opponent to submit theirs.',
+        }), { status: 409, headers: cors });
+      }
     }
 
     const { data: updated } = await supabase.from('matches').select('*').eq('id', match_id).single();
     if (!updated) return new Response(JSON.stringify({ error: 'Update failed.' }), { status: 500, headers: cors });
 
     if (updated.player1_submitted && updated.player2_submitted) {
-      const { data: claimed } = await supabase.from('matches').update({ status: 'confirming' } as Record<string, unknown>).eq('id', match_id).eq('status', 'submitted').select('id');
-      if (!claimed?.length) return new Response(JSON.stringify({ success: true }), { headers: { ...cors, 'Content-Type': 'application/json' } });
-
+      // Both players can land here at once. Whichever request settles the match
+      // does the follow-up; the other has nothing left to do.
+      const alreadySettled = () => new Response(JSON.stringify({ success: true }), { headers: { ...cors, 'Content-Type': 'application/json' } });
       const player1Submission = getPlayerSubmission(updated, 1);
       const player2Submission = getPlayerSubmission(updated, 2);
 
       if (!isCompleteSubmission(player1Submission) || !isCompleteSubmission(player2Submission)) {
-        await supabase.from('matches').update({ status: 'disputed' }).eq('id', match_id).eq('status', 'confirming');
+        if (!(await claimAsDisputed(supabase, match_id))) return alreadySettled();
         await recordSubmittedMatchFees(supabase, updated, user.id);
         return new Response(JSON.stringify({ success: true, disputed: true }), { headers: { ...cors, 'Content-Type': 'application/json' } });
       }
 
       if (!submissionsMatch(player1Submission, player2Submission)) {
-        const { error: disputeError } = await supabase.from('matches').update({ status: 'disputed' }).eq('id', match_id).eq('status', 'confirming');
-        if (disputeError) throw disputeError;
+        if (!(await claimAsDisputed(supabase, match_id))) return alreadySettled();
 
         const [{ data: p1Player }, { data: p2Player }] = await Promise.all([
           supabase.from('players').select('full_name').eq('id', updated.player1_id).single(),
@@ -555,14 +426,19 @@ serve(async (req) => {
       const finalPlayer2Score = player1Submission.player2Score;
       const finalScoreError = validateFinalScore(finalWinnerId, updated.player1_id, updated.player2_id, finalPlayer1Score, finalPlayer2Score, updated.race_length);
       if (finalScoreError) {
-        const { error: disputeError } = await supabase.from('matches').update({ status: 'disputed' }).eq('id', match_id).eq('status', 'confirming');
-        if (disputeError) throw disputeError;
+        if (!(await claimAsDisputed(supabase, match_id))) return alreadySettled();
         await recordSubmittedMatchFees(supabase, updated, user.id);
         return new Response(JSON.stringify({ success: true, disputed: true, error: finalScoreError }), { headers: { ...cors, 'Content-Type': 'application/json' } });
       }
 
-      const loser_id = finalWinnerId === updated.player1_id ? updated.player2_id : updated.player1_id;
-      await confirmResult(supabase, match_id, finalWinnerId, loser_id, finalPlayer1Score, finalPlayer2Score, updated);
+      // One transaction in Postgres: match, challenge, ladder, stats and
+      // cooldowns all land, or none do and the match stays 'submitted' for a retry.
+      const { data: outcome, error: confirmError } = await supabase.rpc('confirm_match_result', { p_match_id: match_id });
+      if (confirmError) throw confirmError;
+      const confirmed = outcome as ConfirmOutcome;
+      if (!confirmed.applied) return alreadySettled();
+
+      await announceConfirmedResult(supabase, match_id, confirmed);
 
       const { data: finalMatch } = await supabase.from('matches').select('*').eq('id', match_id).single();
       if (finalMatch) {
@@ -579,7 +455,7 @@ serve(async (req) => {
   } catch (e) {
     // Postgres errors carry constraint, column and table names. Log the real
     // one for us; return something a player can act on.
-    console.error(`[submit-result] unhandled: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[submit-result] unhandled: ${e instanceof Error ? e.message : JSON.stringify(e)}`);
     return new Response(JSON.stringify({ error: 'Something went wrong on our end. Please try again.' }), { status: 500, headers: cors });
   }
 });

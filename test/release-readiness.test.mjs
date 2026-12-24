@@ -10,6 +10,7 @@ function read(path) {
 }
 
 const migration = read('supabase/migrations/20260517213621_013_release_readiness.sql');
+const confirmMigration = read('supabase/migrations/20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase/functions/submit-result/index.ts');
 const respondToChallenge = read('supabase/functions/respond-to-challenge/index.ts');
 const resolveDispute = read('supabase/functions/resolve-dispute/index.ts');
@@ -128,8 +129,10 @@ test('admin match resolution is gated and explicit when forcing active matches',
 });
 
 test('match confirmation refreshes winner rank after rank cascade before stats update', () => {
-  assert.match(submitResult, /refreshedWinnerRank/);
-  assert.match(submitResult, /winnerCurrentPosition/);
+  const cascade = confirmMigration.indexOf('PERFORM public.cascade_ranking_after_win');
+  const refresh = confirmMigration.indexOf('SELECT position INTO v_winner_new');
+  const best = confirmMigration.indexOf('LEAST(best_rank_achieved, v_winner_new)');
+  assert.ok(cascade !== -1 && cascade < refresh && refresh < best);
 });
 
 test('accepted challenge scheduling validates inputs and checks write errors', () => {

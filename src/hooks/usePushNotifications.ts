@@ -35,7 +35,21 @@ export function usePushNotifications() {
     navigator.serviceWorker.ready
       .then(async (reg) => {
         const existing = await reg.pushManager.getSubscription();
-        if (active) setSubscribed(!!existing);
+        if (!existing) {
+          if (active) setSubscribed(false);
+          return;
+        }
+        // The browser holding a subscription does not mean the server sends to
+        // it: another member may have signed in on this device, or the row may
+        // have been pruned. Only a row for this player and this device counts.
+        const { data, error: lookupError } = await supabase
+          .from('push_subscriptions')
+          .select('id')
+          .eq('player_id', player.id)
+          .eq('endpoint', existing.endpoint)
+          .maybeSingle();
+        // If the lookup itself fails, trust the browser rather than show "off".
+        if (active) setSubscribed(lookupError ? true : !!data);
       })
       .catch(() => {
         /* ignore unsupported SW ready rejection */
@@ -62,7 +76,7 @@ export function usePushNotifications() {
 
       const { error: dbError } = await supabase.from('push_subscriptions').upsert(
         { player_id: player.id, subscription: sub.toJSON() },
-        { onConflict: 'player_id' }
+        { onConflict: 'player_id,endpoint' }
       );
       if (dbError) {
         await sub.unsubscribe().catch(() => {});
@@ -84,11 +98,18 @@ export function usePushNotifications() {
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
-      if (sub) await sub.unsubscribe();
-      const { error: dbError } = await supabase.from('push_subscriptions').delete().eq('player_id', player.id);
-      if (dbError) {
-        setError('Turned off on this device, but could not clear server record. Try again.');
-        return;
+      if (sub) {
+        await sub.unsubscribe();
+        // This device only: the player's other devices keep their pushes.
+        const { error: dbError } = await supabase
+          .from('push_subscriptions')
+          .delete()
+          .eq('player_id', player.id)
+          .eq('endpoint', sub.endpoint);
+        if (dbError) {
+          setError('Turned off on this device, but could not clear server record. Try again.');
+          return;
+        }
       }
       setSubscribed(false);
     } catch (err) {

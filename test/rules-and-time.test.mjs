@@ -9,6 +9,7 @@ const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 const migration = read('supabase', 'migrations', '20260807120000_enforce_match_window_and_reminders.sql');
 const cooldownMigration = read('supabase', 'migrations', '20260807130000_unify_post_match_cooldowns.sql');
 const resolveDispute = read('supabase', 'functions', 'resolve-dispute', 'index.ts');
+const confirmMigration = read('supabase', 'migrations', '20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase', 'functions', 'submit-result', 'index.ts');
 const createChallenge = read('supabase', 'functions', 'create-challenge', 'index.ts');
 const respondToChallenge = read('supabase', 'functions', 'respond-to-challenge', 'index.ts');
@@ -20,33 +21,29 @@ const adminPage = read('src', 'pages', 'AdminPage.tsx');
 
 test('a win that moves the winner up the list creates a cooldown for them too', () => {
   // README: "If you win (lower seed beats higher seed): ... You must wait 24
-  // hours before challenging up again."
-  assert.match(submitResult, /async function createPostMatchCooldowns\(/);
-  assert.match(submitResult, /climberId: string \| null/);
-  assert.match(submitResult, /p_climber_id: climberId,/);
+  // hours before challenging up again." The outcome itself is checked against a
+  // real database in 24_atomic_confirmation_assert.sql.
+  assert.match(confirmMigration, /PERFORM public\.apply_post_match_cooldowns\(\s*v_loser_id,\s*CASE WHEN v_climbed THEN v_winner_id END\s*\);/);
   // The old loser-only helper must be gone, not merely unused.
   assert.doesNotMatch(submitResult, /createPostLossCooldown/);
 });
 
 test('the climber cooldown is keyed off an actual ranking change, not merely winning', () => {
   // README: "If you defend your spot (higher seed wins): You can challenge up
-  // immediately". rankChange is set only on the climb branch, so a successful
-  // defence passes null and gets no cooldown.
-  assert.match(submitResult, /createPostMatchCooldowns\(supabase, loserId, rankChange \? winnerId : null\)/);
+  // immediately". A CASE with no ELSE is NULL, so a successful defence passes
+  // null and gets no cooldown.
+  assert.match(confirmMigration, /CASE WHEN v_climbed THEN v_winner_id END/);
+  assert.doesNotMatch(confirmMigration, /apply_post_match_cooldowns\(\s*v_loser_id,\s*v_winner_id/);
 });
 
 test('the climb branch is entered on a lower seed winning, and rankChange is set only there', () => {
-  // This is the line the whole rule turns on. Flip it to `wPos < lPos` and the
-  // cooldown inverts -- defenders punished, climbers free -- with every other
-  // assertion in this file still passing. Positions are 1-based, so the winner
-  // having the HIGHER number means they were the lower seed and climbed.
-  const climbBranch = submitResult.match(/if \(wPos > lPos\) \{[\s\S]*?\n {4}\}/);
-  assert.ok(climbBranch, 'expected a `if (wPos > lPos) {` climb branch in confirmResult');
-  assert.match(climbBranch[0], /rankChange = \{/);
-  assert.match(climbBranch[0], /cascade_ranking_after_win/);
-  // rankChange must not be assigned anywhere outside that branch.
-  const assignments = submitResult.match(/rankChange = /g) ?? [];
-  assert.equal(assignments.length, 1, 'rankChange should be assigned exactly once, inside the climb branch');
+  // This is the line the whole rule turns on. Flip it to `<` and the cooldown
+  // inverts -- defenders punished, climbers free. Positions are 1-based, so the
+  // winner having the HIGHER number means they were the lower seed and climbed.
+  assert.match(confirmMigration, /v_climbed := v_winner_old > v_loser_old;/);
+  assert.equal((confirmMigration.match(/v_climbed :=/g) ?? []).length, 1, 'v_climbed should be decided exactly once');
+  assert.match(confirmMigration, /IF v_climbed THEN\s*PERFORM public\.cascade_ranking_after_win\(v_winner_id, v_loser_id\);\s*END IF;/);
+  assert.match(confirmMigration, /'rankChange', CASE WHEN v_climbed THEN/);
 });
 
 test('a cooldown blocks challenging up but not challenging down', () => {
@@ -77,8 +74,9 @@ test('the 409 names which rule the player is sitting out', () => {
 });
 
 test('the ranking reads that gate the cascade, stats and cooldowns are not swallowed', () => {
-  assert.match(submitResult, /if \(winnerRank\.error\) throw winnerRank\.error;/);
-  assert.match(submitResult, /if \(loserRank\.error\) throw loserRank\.error;/);
+  // A missing position would make every comparison NULL and quietly read as a
+  // defence, so it has to stop the confirmation instead.
+  assert.match(confirmMigration, /IF v_winner_old IS NULL OR v_loser_old IS NULL THEN\s*RAISE EXCEPTION/);
 });
 
 test('cooldown length still comes from league_settings rather than a literal', () => {
@@ -91,7 +89,8 @@ test('cooldown length still comes from league_settings rather than a literal', (
 test('the cooldown rule has exactly one implementation, called by all three paths', () => {
   // It was previously written three times with three different answers.
   assert.match(cooldownMigration, /CREATE OR REPLACE FUNCTION public\.apply_post_match_cooldowns\(/i);
-  assert.match(submitResult, /\.rpc\('apply_post_match_cooldowns', \{/);
+  assert.match(confirmMigration, /PERFORM public\.apply_post_match_cooldowns\(/);
+  assert.doesNotMatch(confirmMigration, /INSERT INTO public\.cooldowns/i);
   assert.match(resolveDispute, /\.rpc\('apply_post_match_cooldowns', \{/);
   assert.match(cooldownMigration, /v_cooldown_ids := public\.apply_post_match_cooldowns\(/i);
   // No path may keep its own inline cooldown INSERT.
