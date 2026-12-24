@@ -73,9 +73,14 @@ serve(async (req) => {
     }
     if (!authorised) return json({ error: 'Unauthorized' }, 401);
 
-    const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-    const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
-    const subject = Deno.env.get('VAPID_SUBJECT') ?? '';
+    const rawPublicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
+    const rawPrivateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
+    const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? '';
+
+    const publicKey = rawPublicKey.trim();
+    const privateKey = rawPrivateKey.trim();
+    const subject = rawSubject.trim();
+    const hadWhitespace = rawPublicKey !== publicKey || rawPrivateKey !== privateKey || rawSubject !== subject;
 
     const missing = [
       subject ? null : 'VAPID_SUBJECT',
@@ -87,11 +92,47 @@ serve(async (req) => {
       return json({ configured: false, missing, paired: false, detail: 'Push is not configured on the server.' });
     }
 
+    const normalizedSubject = /^(mailto:|https?:)/i.test(subject)
+      ? subject
+      : (subject.includes('@') ? `mailto:${subject}` : `https://${subject}`);
+    let subjectValid = true;
+    let subjectIssue: string | null = null;
+    if (/\s/.test(normalizedSubject)) {
+      subjectValid = false;
+      subjectIssue = 'VAPID_SUBJECT contains whitespace.';
+    } else if (/^mailto:/i.test(normalizedSubject)) {
+      const addr = normalizedSubject.slice('mailto:'.length);
+      const parts = addr.split('@');
+      if (parts.length !== 2 || !parts[0] || !parts[1].includes('.') || /localhost$/i.test(parts[1])) {
+        subjectValid = false;
+        subjectIssue = 'VAPID_SUBJECT mailto address must use a real domain (Apple Web Push rejects localhost or malformed emails).';
+      }
+    } else if (/^https:\/\//i.test(normalizedSubject)) {
+      try {
+        const parsed = new URL(normalizedSubject);
+        if (!parsed.hostname.includes('.') || /localhost$/i.test(parsed.hostname)) {
+          subjectValid = false;
+          subjectIssue = 'VAPID_SUBJECT URL must use a public hostname.';
+        }
+      } catch {
+        subjectValid = false;
+        subjectIssue = 'VAPID_SUBJECT is not a valid URL.';
+      }
+    } else {
+      subjectValid = false;
+      subjectIssue = 'VAPID_SUBJECT must be an https:// URL or mailto: email address.';
+    }
+
     // An uncompressed P-256 point: 0x04 || x(32) || y(32).
     const pub = b64urlToBytes(publicKey);
     if (pub.length !== 65 || pub[0] !== 0x04) {
       return json({
-        configured: true, paired: false,
+        configured: true,
+        paired: false,
+        public_key: publicKey,
+        had_whitespace: hadWhitespace,
+        subject_valid: subjectValid,
+        subject_issue: subjectIssue,
         detail: `VAPID_PUBLIC_KEY is not an uncompressed P-256 point (${pub.length} bytes). It should be 65 bytes and start with 0x04.`,
       });
     }
@@ -127,7 +168,11 @@ serve(async (req) => {
     return json({
       configured: true,
       paired,
+      public_key: publicKey,
       public_key_matches_bundle_shape: true,
+      had_whitespace: hadWhitespace,
+      subject_valid: subjectValid,
+      subject_issue: subjectIssue,
       detail,
     });
   } catch (e) {

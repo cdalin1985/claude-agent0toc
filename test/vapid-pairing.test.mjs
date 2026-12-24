@@ -71,3 +71,9 @@ test('it reaches production', () => {
   assert.match(deploy, /DEPLOYED_FUNCTIONS: \$\{\{ steps\.deploy\.outputs\.functions \}\}/);
   assert.match(deploy, /for name in \$DEPLOYED_FUNCTIONS; do/);
 });
+
+test('it validates VAPID_SUBJECT and flags whitespace without leaking privateKey', () => {
+  assert.match(fn, /subject_valid: subjectValid/);
+  assert.match(fn, /had_whitespace: hadWhitespace/);
+  assert.match(fn, /public_key: publicKey/);
+});

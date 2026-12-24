@@ -45,9 +45,9 @@ serve(async (req) => {
 
     // Config first, so "you never subscribed" is never reported when the real
     // problem is that the server was never configured.
-    const subject = Deno.env.get('VAPID_SUBJECT') ?? '';
-    const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-    const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
+    const subject = (Deno.env.get('VAPID_SUBJECT') ?? '').trim();
+    const publicKey = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').trim();
+    const privateKey = (Deno.env.get('VAPID_PRIVATE_KEY') ?? '').trim();
     const missing = [
       subject ? null : 'VAPID_SUBJECT',
       publicKey ? null : 'VAPID_PUBLIC_KEY',
@@ -75,7 +75,9 @@ serve(async (req) => {
       });
     }
 
-    const subj = /^(mailto:|https?:)/i.test(subject) ? subject : `mailto:${subject}`;
+    const subj = /^(mailto:|https?:)/i.test(subject)
+      ? subject
+      : (subject.includes('@') ? `mailto:${subject}` : `https://${subject}`);
     webpush.setVapidDetails(subj, publicKey, privateKey);
     const payload = JSON.stringify({
       title: '🎱 TOC test notification',
