@@ -76,10 +76,16 @@ async function playerWantsPush(
  * when the variable was unset, which web-push rejects — and because the caller
  * swallowed everything, that looked identical to a successful send.
  */
+function normalizeVapidSubject(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^(mailto:|https?:)/i.test(trimmed)) return trimmed;
+  return trimmed.includes('@') ? `mailto:${trimmed}` : `https://${trimmed}`;
+}
+
 function vapidDetails(): { subject: string; publicKey: string; privateKey: string } | null {
-  const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? '';
-  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
+  const rawSubject = (Deno.env.get('VAPID_SUBJECT') ?? '').trim();
+  const publicKey = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').trim();
+  const privateKey = (Deno.env.get('VAPID_PRIVATE_KEY') ?? '').trim();
 
   const missing = [
     rawSubject ? null : 'VAPID_SUBJECT',
@@ -92,7 +98,7 @@ function vapidDetails(): { subject: string; publicKey: string; privateKey: strin
     return null;
   }
 
-  const subject = /^(mailto:|https?:)/i.test(rawSubject) ? rawSubject : `mailto:${rawSubject}`;
+  const subject = normalizeVapidSubject(rawSubject);
   return { subject, publicKey, privateKey };
 }
 

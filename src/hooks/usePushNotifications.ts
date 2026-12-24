@@ -2,13 +2,23 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
 
-const VAPID_PUBLIC_KEY: string | undefined = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+const VAPID_PUBLIC_KEY: string | undefined = import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim() || undefined;
 
 function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
   return new Uint8Array([...rawData].map((c) => c.charCodeAt(0))).buffer;
+}
+
+function arrayBuffersEqual(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  const viewA = new Uint8Array(a);
+  const viewB = new Uint8Array(b);
+  for (let i = 0; i < viewA.length; i += 1) {
+    if (viewA[i] !== viewB[i]) return false;
+  }
+  return true;
 }
 
 export function usePushNotifications() {
@@ -30,12 +40,20 @@ export function usePushNotifications() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!supported || !player) return;
+    if (!supported || !player || !VAPID_PUBLIC_KEY) return;
     let active = true;
+    const desiredKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
     navigator.serviceWorker.ready
       .then(async (reg) => {
         const existing = await reg.pushManager.getSubscription();
         if (!existing) {
+          if (active) setSubscribed(false);
+          return;
+        }
+        // If the server rotated VAPID keys, an older browser subscription will
+        // be rejected with 403 BadJwtToken until re-subscribed under the current key.
+        const existingKey = existing.options?.applicationServerKey;
+        if (existingKey && !arrayBuffersEqual(existingKey, desiredKey)) {
           if (active) setSubscribed(false);
           return;
         }
@@ -69,9 +87,22 @@ export function usePushNotifications() {
       if (perm !== 'granted') return;
 
       const reg = await navigator.serviceWorker.ready;
+      const desiredKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        const existingKey = existing.options?.applicationServerKey;
+        if (existingKey && !arrayBuffersEqual(existingKey, desiredKey)) {
+          await existing.unsubscribe().catch(() => {});
+          await supabase
+            .from('push_subscriptions')
+            .delete()
+            .eq('player_id', player.id)
+            .eq('endpoint', existing.endpoint);
+        }
+      }
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+        applicationServerKey: desiredKey,
       });
 
       const { error: dbError } = await supabase.from('push_subscriptions').upsert(
