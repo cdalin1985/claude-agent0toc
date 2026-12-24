@@ -13,12 +13,9 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   venmo: 'Venmo',
 };
 const ALLOWED_RESOLUTION_STATUSES = ['disputed'];
-// 'confirming' is the short-lived status submit-result claims a match with before
-// running confirmResult. If that run dies part-way, the row is stranded there:
-// submit-result rejects it ("not in progress"), it never reaches 'disputed', and
-// without this entry no admin action could reach it either. Recovering it is safe
-// because a match only stays in 'confirming' when confirmResult's *first* write
-// failed, so no ranking cascade or stats were applied.
+// 'confirming' is no longer written: submit-result confirms in one transaction
+// (confirm_match_result). It stays here so that any match an older version left
+// in that state can still be finished by an admin.
 const FORCE_COMPLETE_STATUSES = ['scheduled', 'in_progress', 'submitted', 'confirming'];
 
 function validateFinalScore(

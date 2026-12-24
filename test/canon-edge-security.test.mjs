@@ -13,6 +13,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 
 const respond = read('supabase/functions/respond-to-challenge/index.ts');
 const createChallenge = read('supabase/functions/create-challenge/index.ts');
+const confirmMigration = read('supabase/migrations/20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase/functions/submit-result/index.ts');
 const resolveDispute = read('supabase/functions/resolve-dispute/index.ts');
 const rank1Compliance = read('supabase/functions/rank1-compliance/index.ts');
@@ -122,7 +123,7 @@ test('resolve-dispute checks rank read errors, skips duplicate activity on 23505
 });
 
 test('submit-result and resolve-dispute format scores as winnerScore–loserScore', () => {
-  assert.match(submitResult, /const winnerScore = winnerId === match\.player1_id \? p1Score : p2Score;/);
+  assert.match(confirmMigration, /IF v_winner_id = v_match\.player1_id THEN[\s\S]*?v_winner_score := v_p1_score;[\s\S]*?ELSIF[\s\S]*?v_winner_score := v_p2_score;/);
   assert.match(submitResult, /def\. \$\{lp\.data\?\.full_name\} · \$\{winnerScore\}–\$\{loserScore\}/);
   assert.match(resolveDispute, /const winnerScore = winner_id === match\.player1_id \? final_score_player1 : final_score_player2;/);
   assert.match(resolveDispute, /wins \$\{winnerScore\}–\$\{loserScore\}/);
