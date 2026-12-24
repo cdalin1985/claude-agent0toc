@@ -11,6 +11,7 @@ import {
   Gear,
   DoorOpen,
   ArrowRight,
+  X,
 } from '@phosphor-icons/react';
 import { useAuthStore } from '../stores/authStore';
 import { useModalDialog } from '../hooks/useModalDialog';
@@ -81,7 +82,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
       <AnimatePresence>
         {isOpen && (
           <motion.div
-            className="fixed inset-0 bg-black/50 z-40"
+            className="fixed inset-0 bg-black/50 z-[65]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -101,12 +102,13 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
             // Focusable as the trap's fallback landing spot when the menu has
             // no focusable children yet; never in the tab order itself.
             tabIndex={-1}
-            className="fixed left-0 top-0 h-[100dvh] border-r z-50 flex flex-col cursor-grab focus:outline-none"
+            className="fixed left-0 top-0 h-[100dvh] border-r z-[70] flex flex-col cursor-grab focus:outline-none"
             style={{
               width: 'min(256px, 75vw)',
               backgroundColor: 'var(--color-bg-surface)',
               borderColor: 'var(--color-border-default)',
               paddingTop: 'env(safe-area-inset-top)',
+              paddingBottom: 'max(env(safe-area-inset-bottom), 12px)',
             }}
             initial={{ x: 'min(-256px, -75vw)' }}
             animate={{ x: 0 }}
@@ -122,14 +124,23 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
             }}
           >
             {/* Header */}
-            <div className="h-16 border-b flex items-center px-6" style={{ borderColor: 'var(--color-border-default)' }}>
+            <div className="h-16 shrink-0 border-b flex items-center justify-between pl-6 pr-2" style={{ borderColor: 'var(--color-border-default)' }}>
               <div className="text-lg font-bold" style={{ color: 'var(--color-accent-primary)' }}>TOC.Monster</div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close menu"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:opacity-80 transition-opacity"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                <X size={20} weight="bold" />
+              </button>
             </div>
 
             {/* Profile Section */}
             {profile && (
               <motion.div
-                className="px-4 py-4 border-b cursor-pointer transition-opacity hover:opacity-80"
+                className="shrink-0 px-4 py-4 border-b cursor-pointer transition-opacity hover:opacity-80"
                 onClick={() => handleNavigate(profilePath)}
                 style={{ borderColor: 'var(--color-border-default)' }}
                 whileTap={{ scale: 0.98 }}
@@ -209,7 +220,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
             </div>
 
             {/* Settings Section */}
-            <div className="border-t px-2 py-4 space-y-2" style={{ borderColor: 'var(--color-border-default)' }}>
+            <div className="shrink-0 border-t px-2 py-3 space-y-1" style={{ borderColor: 'var(--color-border-default)' }}>
               <motion.button
                 onClick={() => handleNavigate('/settings')}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
