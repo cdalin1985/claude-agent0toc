@@ -1,69 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import webpush from 'npm:web-push@3.6.7';
+import { sendPush } from '../_shared/sendPush.ts';
 import { formatLeagueDateTime } from '../_shared/leagueTime.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-
-// deno-lint-ignore-file no-explicit-any
-// Kept in sync with supabase/functions/_shared/sendPush.ts. This function is
-// deployed as a standalone bundle, so it carries its own copy rather than
-// importing across directories.
-function vapidDetails(): { subject: string; publicKey: string; privateKey: string } | null {
-  const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? '';
-  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
-  const missing = [rawSubject ? null : 'VAPID_SUBJECT', publicKey ? null : 'VAPID_PUBLIC_KEY', privateKey ? null : 'VAPID_PRIVATE_KEY'].filter((n): n is string => n !== null);
-  if (missing.length > 0) {
-    console.error(`[push] NOT CONFIGURED — missing ${missing.join(', ')}. No notification was sent.`);
-    return null;
-  }
-  const subject = /^(mailto:|https?:)/i.test(rawSubject) ? rawSubject : `mailto:${rawSubject}`;
-  return { subject, publicKey, privateKey };
-}
-
-// Never throws — push must not break challenge creation. But every exit path
-// logs, because a swallowed failure is indistinguishable from a delivery.
-// Two gates before sending: push_enabled is the master switch, and the
-// per-category preference is asked via player_accepts_notification — the SAME
-// function the notifications insert trigger uses, so a muted category cannot be
-// silent in the app and still buzz the phone. Every failure path sends anyway:
-// silence must not be the consequence of a lookup problem.
-async function playerWantsPush(supabase: any, playerId: string, notificationType?: string): Promise<boolean> {
-  const { data: prefs, error: prefsError } = await supabase.from('player_preferences').select('push_enabled').eq('player_id', playerId).maybeSingle();
-  if (prefsError) { console.error(`[push] could not read preferences for player ${playerId}, sending anyway: ${prefsError.message}`); return true; }
-  if (prefs && prefs.push_enabled === false) { console.info(`[push] player ${playerId} has push switched off — skipped.`); return false; }
-  if (!notificationType) return true;
-  const { data: accepts, error: acceptsError } = await supabase.rpc('player_accepts_notification', { p_player_id: playerId, p_type: notificationType });
-  if (acceptsError) { console.error(`[push] preference check failed for player ${playerId}, sending anyway: ${acceptsError.message}`); return true; }
-  if (accepts === false) { console.info(`[push] player ${playerId} has ${notificationType} muted — skipped.`); return false; }
-  return true;
-}
-
-async function sendPush(supabase: any, playerId: string, title: string, body: string, url: string, notificationType?: string): Promise<void> {
-  try {
-    if (!(await playerWantsPush(supabase, playerId, notificationType))) return;
-    const { data: row, error } = await supabase.from('push_subscriptions').select('subscription').eq('player_id', playerId).maybeSingle();
-    if (error) { console.error(`[push] could not read subscription for player ${playerId}: ${error.message}`); return; }
-    if (!row?.subscription) { console.info(`[push] player ${playerId} has no push subscription — skipped.`); return; }
-    const vapid = vapidDetails();
-    if (!vapid) return;
-    webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
-    await webpush.sendNotification(row.subscription, JSON.stringify({ title, body, url }));
-    console.info(`[push] delivered to player ${playerId}: ${title}`);
-  } catch (e: any) {
-    if (e?.statusCode === 404 || e?.statusCode === 410) {
-      console.warn(`[push] subscription for player ${playerId} is gone (${e.statusCode}) — removing it.`);
-      await supabase.from('push_subscriptions').delete().eq('player_id', playerId);
-      return;
-    }
-    console.error(`[push] delivery failed for player ${playerId} (status ${e?.statusCode ?? 'none'}): ${e?.body ?? e?.message ?? String(e)}`);
-  }
-}
 
 function canChallenge(
   myPos: number,
@@ -98,18 +42,6 @@ function canChallenge(
 }
 
 /**
- * Whether a challenge consumes one of the challenger's weekly slots.
- *
- * README: "If you can't agree on a time: The challenge is a wash. No penalties
- * for either player." Losing a weekly challenge to a wash is a penalty, so a
- * wash — and a match ruled overdue, which is the same outcome reached by the
- * clock rather than by agreement — does not count. Neither does a challenge that
- * expired unanswered: the challenger did nothing wrong and got no match.
- *
- * A challenge the challenger withdrew before it was accepted DOES count.
- * Otherwise the limit is unenforceable — you could create and withdraw all day.
- */
-/**
  * Cooldown types that stop a player challenging UP.
  *
  * Not every row in the table does. 'post_decline' is in the CHECK constraint,
@@ -131,6 +63,18 @@ const COOLDOWN_REASON: Record<string, string> = {
   post_return: 'You have just returned from inactive, so you are sitting out',
 };
 
+/**
+ * Whether a challenge consumes one of the challenger's weekly slots.
+ *
+ * README: "If you can't agree on a time: The challenge is a wash. No penalties
+ * for either player." Losing a weekly challenge to a wash is a penalty, so a
+ * wash — and a match ruled overdue, which is the same outcome reached by the
+ * clock rather than by agreement — does not count. Neither does a challenge that
+ * expired unanswered: the challenger did nothing wrong and got no match.
+ *
+ * A challenge the challenger withdrew before it was accepted DOES count.
+ * Otherwise the limit is unenforceable — you could create and withdraw all day.
+ */
 function countsAgainstWeeklyLimit(row: { status: string; cancel_reason: string | null }): boolean {
   if (row.status === 'expired') return false;
   if (row.status === 'cancelled' && (row.cancel_reason === 'wash' || row.cancel_reason === 'overdue')) return false;
@@ -206,29 +150,37 @@ serve(async (req) => {
     const weeklyCount = (recentChallenges ?? []).filter(countsAgainstWeeklyLimit).length;
     if (weeklyCount >= weeklyLimit) return new Response(JSON.stringify({ error: `You have reached the weekly challenge limit (${weeklyLimit} per 7 days).` }), { status: 409, headers: corsHeaders });
 
-    const { data: existingOut } = await supabase.from('challenges').select('id').eq('challenger_id', challenger.id).in('status', ['pending', 'accepted', 'scheduled', 'in_progress']).maybeSingle();
-    if (existingOut) return new Response(JSON.stringify({ error: 'You already have an active outgoing challenge.' }), { status: 409, headers: corsHeaders });
-
-    const { data: existingIn } = await supabase.from('challenges').select('id').eq('challenged_id', challenged_player_id).in('status', ['pending', 'accepted', 'scheduled', 'in_progress']).maybeSingle();
-    if (existingIn) return new Response(JSON.stringify({ error: 'That player already has an active challenge they must resolve first.' }), { status: 409, headers: corsHeaders });
+    const activeStatuses = ['pending', 'accepted', 'scheduled', 'in_progress'];
+    const [existingOutRes, existingMyInRes, existingInRes] = await Promise.all([
+      supabase.from('challenges').select('id').eq('challenger_id', challenger.id).in('status', activeStatuses).limit(1),
+      supabase.from('challenges').select('id').eq('challenged_id', challenger.id).in('status', activeStatuses).limit(1),
+      supabase.from('challenges').select('id').eq('challenged_id', challenged_player_id).in('status', activeStatuses).limit(1),
+    ]);
+    if (existingOutRes.error || existingMyInRes.error || existingInRes.error) {
+      throw existingOutRes.error ?? existingMyInRes.error ?? existingInRes.error;
+    }
+    if ((existingOutRes.data ?? []).length > 0) return new Response(JSON.stringify({ error: 'You already have an active outgoing challenge.' }), { status: 409, headers: corsHeaders });
+    if ((existingMyInRes.data ?? []).length > 0) return new Response(JSON.stringify({ error: 'You have an active incoming challenge that you must resolve before issuing a new challenge.' }), { status: 409, headers: corsHeaders });
+    if ((existingInRes.data ?? []).length > 0) return new Response(JSON.stringify({ error: 'That player already has an active challenge they must resolve first.' }), { status: 409, headers: corsHeaders });
 
     // "you must include a challenge with your results to lock in a challenge if
     // you do not you are open to challenges from behind until you do so."
     //
-    // A defender who locked one in is shielded while it is live. The trigger on
-    // challenges is what actually enforces this -- this read is here so the
-    // player gets a sentence naming the rule instead of a constraint error.
-    const { data: theirLockIn } = await supabase
-      .from('challenges')
-      .select('id')
-      .eq('challenger_id', challenged_player_id)
-      .eq('locked_in', true)
-      .in('status', ['pending', 'accepted', 'scheduled', 'in_progress'])
-      .maybeSingle();
-    if (theirLockIn) {
-      return new Response(JSON.stringify({
-        error: 'That player defended their spot and locked in a challenge. They cannot be challenged from behind until it is settled.',
-      }), { status: 409, headers: corsHeaders });
+    // A defender who locked one in is shielded FROM BELOW (myPos > theirPos)
+    // while it is live. Top-10 / #1 players challenging down are not blocked.
+    if (myPos > theirPos) {
+      const { data: theirLockIn } = await supabase
+        .from('challenges')
+        .select('id')
+        .eq('challenger_id', challenged_player_id)
+        .eq('locked_in', true)
+        .in('status', activeStatuses)
+        .limit(1);
+      if ((theirLockIn ?? []).length > 0) {
+        return new Response(JSON.stringify({
+          error: 'That player defended their spot and locked in a challenge. They cannot be challenged from behind until it is settled.',
+        }), { status: 409, headers: corsHeaders });
+      }
     }
 
     const now = new Date().toISOString();
@@ -261,26 +213,13 @@ serve(async (req) => {
     }
 
     const expiresAt = new Date(Date.now() + challengeExpiryDays * 24 * 3600 * 1000).toISOString();
-    // Spending the right earned by defending. It has no clock: the defender
-    // keeps it until they use it, or until somebody below challenges them first
-    // and the insert trigger lapses it. So this is simply "do they still hold it
-    // at the moment they issue".
+    // Spending the right earned by defending. The spend_lock_in_right_trigger
+    // AFTER INSERT clears players.lock_in_right atomically when this insert
+    // commits, so a refused insert never burns the right and a successful
+    // insert can never leave lock_in_right stuck true.
     const lockedIn = challenger.lock_in_right === true;
 
     const { data: challenge, error: insertErr } = await supabase.from('challenges').insert({ challenger_id: challenger.id, challenged_id: challenged_player_id, discipline, race_length, status: 'pending', expires_at: expiresAt, locked_in: lockedIn }).select().single();
-    // The two reads above are the fast path, not the guard. They use
-    // maybeSingle(), which ERRORS once a player already has two live challenges
-    // -- the exact state they exist to prevent -- and their errors are
-    // discarded, so they fail open. The partial unique indexes added in
-    // 20260812050000 are what actually enforces this.
-    //
-    // Which means a player CAN reach the insert and be refused by the database:
-    // two taps on slow wifi, both reads seeing nothing, one insert winning.
-    // Without this branch the loser fell through to the generic catch and was
-    // told "Something went wrong on our end. Please try again." -- an
-    // invitation to retry something that will now fail every time, because they
-    // really do have an active challenge. The rule is not the problem; the
-    // sentence describing it was.
     if (insertErr) {
       if (insertErr.code === '23505') {
         const theirs = insertErr.message?.includes('idx_challenges_one_active_per_challenged');
@@ -288,6 +227,11 @@ serve(async (req) => {
           error: theirs
             ? 'That player already has an active challenge they must resolve first.'
             : 'You already have an active outgoing challenge.',
+        }), { status: 409, headers: corsHeaders });
+      }
+      if (insertErr.code === '23514' && /active incoming challenge/i.test(insertErr.message ?? '')) {
+        return new Response(JSON.stringify({
+          error: 'You have an active incoming challenge that you must resolve before issuing a new challenge.',
         }), { status: 409, headers: corsHeaders });
       }
       // The lock-in shield, raised by reject_challenge_against_locked_in. Only
@@ -300,12 +244,6 @@ serve(async (req) => {
         }), { status: 409, headers: corsHeaders });
       }
       throw insertErr;
-    }
-
-    // Spent. Cleared after the insert succeeded rather than before, so a
-    // challenge refused by any of the guards above does not burn the right.
-    if (lockedIn) {
-      await supabase.from('players').update({ lock_in_right: false }).eq('id', challenger.id);
     }
 
     const [{ data: challengerStats }, { data: challengedStats }] = await Promise.all([

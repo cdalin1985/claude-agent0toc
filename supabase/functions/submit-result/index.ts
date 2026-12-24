@@ -1,65 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import webpush from 'npm:web-push@3.6.7';
+import { sendPush } from '../_shared/sendPush.ts';
+import { MATCH_FEE_CENTS } from '../_shared/fees.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
-
-// deno-lint-ignore-file no-explicit-any
-// Kept in sync with supabase/functions/_shared/sendPush.ts. This function is
-// deployed as a standalone bundle, so it carries its own copy rather than
-// importing across directories.
-function vapidDetails(): { subject: string; publicKey: string; privateKey: string } | null {
-  const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? '';
-  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
-  const missing = [rawSubject ? null : 'VAPID_SUBJECT', publicKey ? null : 'VAPID_PUBLIC_KEY', privateKey ? null : 'VAPID_PRIVATE_KEY'].filter((n): n is string => n !== null);
-  if (missing.length > 0) {
-    console.error(`[push] NOT CONFIGURED — missing ${missing.join(', ')}. No notification was sent.`);
-    return null;
-  }
-  const subject = /^(mailto:|https?:)/i.test(rawSubject) ? rawSubject : `mailto:${rawSubject}`;
-  return { subject, publicKey, privateKey };
-}
-
-// Never throws — push must not break match submission. But every exit path
-// logs, because a swallowed failure is indistinguishable from a delivery.
-// Two gates before sending: push_enabled is the master switch, and the
-// per-category preference is asked via player_accepts_notification — the SAME
-// function the notifications insert trigger uses, so a muted category cannot be
-// silent in the app and still buzz the phone. Every failure path sends anyway:
-// silence must not be the consequence of a lookup problem.
-async function playerWantsPush(supabase: any, playerId: string, notificationType?: string): Promise<boolean> {
-  const { data: prefs, error: prefsError } = await supabase.from('player_preferences').select('push_enabled').eq('player_id', playerId).maybeSingle();
-  if (prefsError) { console.error(`[push] could not read preferences for player ${playerId}, sending anyway: ${prefsError.message}`); return true; }
-  if (prefs && prefs.push_enabled === false) { console.info(`[push] player ${playerId} has push switched off — skipped.`); return false; }
-  if (!notificationType) return true;
-  const { data: accepts, error: acceptsError } = await supabase.rpc('player_accepts_notification', { p_player_id: playerId, p_type: notificationType });
-  if (acceptsError) { console.error(`[push] preference check failed for player ${playerId}, sending anyway: ${acceptsError.message}`); return true; }
-  if (accepts === false) { console.info(`[push] player ${playerId} has ${notificationType} muted — skipped.`); return false; }
-  return true;
-}
-
-async function sendPush(supabase: any, playerId: string, title: string, body: string, url: string, notificationType?: string): Promise<void> {
-  try {
-    if (!(await playerWantsPush(supabase, playerId, notificationType))) return;
-    const { data: row, error } = await supabase.from('push_subscriptions').select('subscription').eq('player_id', playerId).maybeSingle();
-    if (error) { console.error(`[push] could not read subscription for player ${playerId}: ${error.message}`); return; }
-    if (!row?.subscription) { console.info(`[push] player ${playerId} has no push subscription — skipped.`); return; }
-    const vapid = vapidDetails();
-    if (!vapid) return;
-    webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
-    await webpush.sendNotification(row.subscription, JSON.stringify({ title, body, url }));
-    console.info(`[push] delivered to player ${playerId}: ${title}`);
-  } catch (e: any) {
-    if (e?.statusCode === 404 || e?.statusCode === 410) {
-      console.warn(`[push] subscription for player ${playerId} is gone (${e.statusCode}) — removing it.`);
-      await supabase.from('push_subscriptions').delete().eq('player_id', playerId);
-      return;
-    }
-    console.error(`[push] delivery failed for player ${playerId} (status ${e?.statusCode ?? 'none'}): ${e?.body ?? e?.message ?? String(e)}`);
-  }
-}
 
 type PaymentMethod = 'cash_envelope' | 'paypal' | 'cash_app' | 'venmo';
 
@@ -70,8 +15,6 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cash_app: 'Cash App',
   venmo: 'Venmo',
 };
-
-const MATCH_FEE_CENTS = 500;
 
 type SubmittedResult = {
   winnerId: string | null;
@@ -276,6 +219,14 @@ async function createPostMatchCooldowns(
 }
 
 async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
+  const { data: settings } = await supabase
+    .from('league_settings')
+    .select('rank1_enforcement_paused')
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (settings?.rank1_enforcement_paused) return;
+
   const { data: rank1 } = await supabase.from('rankings').select('player_id, rank1_since').eq('position', 1).single();
   if (!rank1 || !rank1.rank1_since) return;
 
@@ -283,26 +234,25 @@ async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
   const now = new Date();
   const daysSince = (now.getTime() - rank1Since.getTime()) / (1000 * 3600 * 24);
 
-  const { data: top5 } = await supabase.from('rankings').select('player_id').gte('position', 2).lte('position', 5);
-  const top5Ids = (top5 ?? []).map((r: { player_id: string }) => r.player_id);
-  if (top5Ids.length === 0) return;
+  const { data: top5Matches, error: top5Error } = await supabase.rpc('count_rank1_top5_matches', {
+    p_rank1_player_id: rank1.player_id,
+    p_since: rank1.rank1_since,
+  });
+  if (top5Error) {
+    console.error(`[submit-result] rank1 top-5 count failed: ${top5Error.message}`);
+    return;
+  }
 
-  const { count: top5Matches } = await supabase
-    .from('matches')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'confirmed')
-    .gte('completed_at', rank1.rank1_since)
-    .or(`and(player1_id.eq.${rank1.player_id},player2_id.in.(${top5Ids.join(',')})),and(player2_id.eq.${rank1.player_id},player1_id.in.(${top5Ids.join(',')}))`);
-
-  const matchCount = top5Matches ?? 0;
+  const matchCount = Number(top5Matches ?? 0);
 
   if (matchCount < 2 && daysSince >= 30) {
     const { data: rank1Player } = await supabase.from('players').select('id, full_name').eq('id', rank1.player_id).single();
-    await supabase.rpc('apply_rank1_penalty', { p_player_id: rank1.player_id });
+    const { data: targetRank, error: penaltyError } = await supabase.rpc('apply_rank1_penalty', { p_player_id: rank1.player_id });
+    if (penaltyError || !targetRank) return;
     if (rank1Player) {
-      await supabase.from('notifications').insert({ player_id: rank1Player.id, type: 'rank1_penalty', title: '📉 Rank 1 obligation not met', body: 'You did not play a top-5 opponent twice in your 30-day window. You have been moved to #10.', reference_type: 'ranking' });
+      await supabase.from('notifications').insert({ player_id: rank1Player.id, type: 'rank1_penalty', title: '📉 Rank 1 obligation not met', body: `You did not play a top-5 opponent twice in your 30-day window. You have been moved to #${targetRank}.`, reference_type: 'ranking' });
     }
-    await supabase.from('activity_feed').insert({ event_type: 'rank1_penalty', headline: `${rank1Player?.full_name} was moved to #10 for failing the #1 top-5 obligation.`, actor_player_id: rank1.player_id });
+    await supabase.from('activity_feed').insert({ event_type: 'rank1_penalty', headline: `${rank1Player?.full_name} was moved to #${targetRank} for failing the #1 top-5 obligation.`, actor_player_id: rank1.player_id });
   } else if (matchCount >= 2) {
     await supabase.from('rankings').update({ rank1_since: new Date().toISOString() }).eq('player_id', rank1.player_id);
   }
@@ -454,16 +404,19 @@ async function confirmResult(
     supabase.from('players').select('full_name').eq('id', loserId).single(),
   ]);
 
+  const winnerScore = winnerId === match.player1_id ? p1Score : p2Score;
+  const loserScore = winnerId === match.player1_id ? p2Score : p1Score;
+
   const { error: notificationError } = await supabase.from('notifications').insert([
-    { player_id: winnerId, type: 'result_confirmed', title: '🏆 Match confirmed — Victory!', body: `Final: ${p1Score}–${p2Score}`, reference_id: matchId, reference_type: 'match' },
-    { player_id: loserId, type: 'result_confirmed', title: '📊 Match confirmed', body: `Final: ${p1Score}–${p2Score}`, reference_id: matchId, reference_type: 'match' },
+    { player_id: winnerId, type: 'result_confirmed', title: '🏆 Match confirmed — Victory!', body: `Final: ${winnerScore}–${loserScore}`, reference_id: matchId, reference_type: 'match' },
+    { player_id: loserId, type: 'result_confirmed', title: '📊 Match confirmed', body: `Final: ${winnerScore}–${loserScore}`, reference_id: matchId, reference_type: 'match' },
   ]);
   if (notificationError) throw notificationError;
   await Promise.all([
-    sendPush(supabase, winnerId, '🏆 Match confirmed — Victory!', `Final: ${p1Score}–${p2Score}`, `/match/${matchId}`, 'result_confirmed'),
-    sendPush(supabase, loserId, '📊 Match confirmed', `Final: ${p1Score}–${p2Score}`, `/match/${matchId}`, 'result_confirmed'),
+    sendPush(supabase, winnerId, '🏆 Match confirmed — Victory!', `Final: ${winnerScore}–${loserScore}`, `/match/${matchId}`, 'result_confirmed'),
+    sendPush(supabase, loserId, '📊 Match confirmed', `Final: ${winnerScore}–${loserScore}`, `/match/${matchId}`, 'result_confirmed'),
   ]);
-  const { error: activityError } = await supabase.from('activity_feed').insert({ event_type: 'match_confirmed', headline: `${wp.data?.full_name} def. ${lp.data?.full_name} · ${p1Score}–${p2Score}`, actor_player_id: winnerId });
+  const { error: activityError } = await supabase.from('activity_feed').insert({ event_type: 'match_confirmed', headline: `${wp.data?.full_name} def. ${lp.data?.full_name} · ${winnerScore}–${loserScore}`, actor_player_id: winnerId });
   if (activityError) throw activityError;
 
   // Report any ranking movement to the League Journal.
@@ -519,8 +472,16 @@ serve(async (req) => {
     const isP2 = match.player2_id === caller.id;
     if (!isP1 && !isP2) return new Response(JSON.stringify({ error: 'Not a participant.' }), { status: 403, headers: cors });
 
+    const alreadySubmitted = isP1 ? match.player1_submitted : match.player2_submitted;
+    if (alreadySubmitted) {
+      return new Response(JSON.stringify({
+        error: 'You have already submitted your result. Waiting on your opponent to submit theirs.',
+      }), { status: 409, headers: cors });
+    }
+
     const submissionUpdates: Record<string, unknown> = { status: 'submitted' };
     const submittedAt = new Date().toISOString();
+    const submittedFlagColumn = isP1 ? 'player1_submitted' : 'player2_submitted';
     if (isP1) {
       submissionUpdates.player1_submitted = true;
       submissionUpdates.player1_submitted_winner_id = winner_id;
@@ -537,12 +498,19 @@ serve(async (req) => {
       if (normalizedPayment) submissionUpdates.player2_payment_method = normalizedPayment;
     }
 
-    const { error: submissionError } = await supabase
+    const { data: submittedRows, error: submissionError } = await supabase
       .from('matches')
       .update(submissionUpdates)
       .eq('id', match_id)
-      .in('status', ['scheduled', 'in_progress', 'submitted']);
+      .eq(submittedFlagColumn, false)
+      .in('status', ['scheduled', 'in_progress', 'submitted'])
+      .select('id');
     if (submissionError) throw submissionError;
+    if (!submittedRows?.length) {
+      return new Response(JSON.stringify({
+        error: 'You have already submitted your result. Waiting on your opponent to submit theirs.',
+      }), { status: 409, headers: cors });
+    }
 
     const { data: updated } = await supabase.from('matches').select('*').eq('id', match_id).single();
     if (!updated) return new Response(JSON.stringify({ error: 'Update failed.' }), { status: 500, headers: cors });

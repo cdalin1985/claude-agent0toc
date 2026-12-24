@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { MATCH_FEE_CENTS } from '../_shared/fees.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 
@@ -69,6 +70,7 @@ serve(async (req) => {
       player1_payment_method,
       player2_payment_method,
       force_complete = false,
+      is_forfeit = false,
     } = await req.json();
 
     const normalizePayment = (value: unknown): PaymentMethod | null => {
@@ -120,8 +122,14 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Match resolution was already handled.' }), { status: 409, headers: cors });
     }
 
+    const markAsForfeit = is_forfeit === true
+      || (force_complete === true && typeof notes === 'string' && notes.trim().toLowerCase() === 'admin forfeit');
+
     if (match.challenge_id) {
-      const { error: challengeError } = await supabase.from('challenges').update({ status: 'resolved' }).eq('id', match.challenge_id);
+      const { error: challengeError } = await supabase
+        .from('challenges')
+        .update({ status: markAsForfeit ? 'forfeited' : 'resolved' })
+        .eq('id', match.challenge_id);
       if (challengeError) throw challengeError;
     }
 
@@ -130,6 +138,8 @@ serve(async (req) => {
       supabase.from('rankings').select('position').eq('player_id', winner_id).single(),
       supabase.from('rankings').select('position').eq('player_id', loser_id).single(),
     ]);
+    if (winnerRank.error) throw winnerRank.error;
+    if (loserRank.error) throw loserRank.error;
     let winnerCurrentPosition = winnerRank.data?.position ?? null;
     // Same test the cascade uses: the winner held the worse (higher-numbered)
     // position, so resolving this match moves them up.
@@ -260,7 +270,7 @@ serve(async (req) => {
       action: 'resolve_dispute',
       target_type: 'match',
       target_id: match_id,
-      detail: { winner_id, notes },
+      detail: { winner_id, notes, force_complete, is_forfeit: markAsForfeit },
     });
 
     // Notifications
@@ -268,38 +278,47 @@ serve(async (req) => {
       supabase.from('players').select('full_name').eq('id', winner_id).single(),
       supabase.from('players').select('full_name').eq('id', loser_id).single(),
     ]);
+    const winnerScore = winner_id === match.player1_id ? final_score_player1 : final_score_player2;
+    const loserScore = winner_id === match.player1_id ? final_score_player2 : final_score_player1;
+
     await supabase.from('notifications').insert([
-      { player_id: winner_id, type: 'result_confirmed', title: '🏆 Dispute resolved — you won!', body: `Admin ruled in your favor. ${final_score_player1}–${final_score_player2}.`, reference_id: match_id, reference_type: 'match' },
-      { player_id: loser_id,  type: 'result_confirmed', title: '📊 Dispute resolved',            body: `Admin ruled: ${wp.data?.full_name} wins ${final_score_player1}–${final_score_player2}.`, reference_id: match_id, reference_type: 'match' },
+      { player_id: winner_id, type: 'result_confirmed', title: '🏆 Dispute resolved — you won!', body: `Admin ruled in your favor. ${winnerScore}–${loserScore}.`, reference_id: match_id, reference_type: 'match' },
+      { player_id: loser_id,  type: 'result_confirmed', title: '📊 Dispute resolved',            body: `Admin ruled: ${wp.data?.full_name} wins ${winnerScore}–${loserScore}.`, reference_id: match_id, reference_type: 'match' },
     ]);
 
     await supabase.from('activity_feed').insert({
       event_type: 'dispute_resolved',
       headline: `Admin resolved disputed match: ${wp.data?.full_name} defeated ${lp.data?.full_name}`,
-      detail: `Final score recorded as ${final_score_player1}–${final_score_player2}. Admin notes: ${notes ?? '—'}.`,
+      detail: `Final score recorded as ${winnerScore}–${loserScore}. Admin notes: ${notes ?? '—'}.`,
       actor_player_id: winner_id,
     });
 
-    const explicitPayers: { player_id: string; player_name: string; method: PaymentMethod }[] = [];
-    if (explicitPlayer1Payment) {
-      explicitPayers.push({
+    // Pick up any payment methods pre-attached on the match row (e.g. a
+    // player already submitted their result + fee before force_complete) as
+    // well as explicit admin overrides.
+    const effectivePlayer1Payment = explicitPlayer1Payment ?? normalizePayment(match.player1_payment_method);
+    const effectivePlayer2Payment = explicitPlayer2Payment ?? normalizePayment(match.player2_payment_method);
+
+    const payers: { player_id: string; player_name: string; method: PaymentMethod }[] = [];
+    if (effectivePlayer1Payment) {
+      payers.push({
         player_id: match.player1_id,
         player_name: (match.player1_id === winner_id ? wp.data?.full_name : lp.data?.full_name) ?? 'Player 1',
-        method: explicitPlayer1Payment,
+        method: effectivePlayer1Payment,
       });
     }
-    if (explicitPlayer2Payment) {
-      explicitPayers.push({
+    if (effectivePlayer2Payment) {
+      payers.push({
         player_id: match.player2_id,
         player_name: (match.player2_id === winner_id ? wp.data?.full_name : lp.data?.full_name) ?? 'Player 2',
-        method: explicitPlayer2Payment,
+        method: effectivePlayer2Payment,
       });
     }
 
-    for (const payer of explicitPayers) {
+    for (const payer of payers) {
       const { error } = await supabase.from('treasury_ledger').insert({
         entry_type: 'credit',
-        amount_cents: 500,
+        amount_cents: MATCH_FEE_CENTS,
         description: `Match fee · ${payer.player_name} · ${PAYMENT_METHOD_LABELS[payer.method]} · match ${match_id.slice(0, 8)}`,
         created_by: user.id,
         source_type: 'match_fee',
@@ -310,11 +329,16 @@ serve(async (req) => {
           player_id: payer.player_id,
           player_name: payer.player_name,
           payment_method: payer.method,
-          amount_cents: 500,
+          amount_cents: MATCH_FEE_CENTS,
           recorded_via: 'resolve_dispute',
         },
       });
-      if (error && (error as { code?: string }).code !== '23505') throw error;
+      if (error) {
+        // 23505 means the fee was already ledgered (e.g. when submit-result
+        // transitioned to disputed) — skip inserting a duplicate activity entry.
+        if ((error as { code?: string }).code === '23505') continue;
+        throw error;
+      }
       await supabase.from('activity_feed').insert({
         event_type: 'match_fee_recorded',
         headline: `${payer.player_name} paid the $5 match fee · ${PAYMENT_METHOD_LABELS[payer.method]}`,

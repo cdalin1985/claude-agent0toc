@@ -53,14 +53,16 @@ test('decline is implemented as a forfeit and admin reversal is available', () =
 });
 
 test('match confirmation records idempotent match fee credits', () => {
+  const sharedFees = read('supabase/functions/_shared/fees.ts');
+  assert.match(sharedFees, /export const MATCH_FEE_CENTS = 500;/);
+  assert.match(submitResult, /import \{ MATCH_FEE_CENTS \} from '\.\.\/_shared\/fees\.ts';/);
+  assert.match(resolveDispute, /import \{ MATCH_FEE_CENTS \} from '\.\.\/_shared\/fees\.ts';/);
   assert.match(submitResult, /recordMatchFeePayments/);
   assert.match(submitResult, /source_type: 'match_fee'/);
-  // Pins the fee to its constant rather than to the literal 500. The literal
-  // was what let amount_cents and metadata.amount_cents drift apart inside the
-  // same ledger row: metadata already read MATCH_FEE_CENTS, so raising the fee
-  // would have changed one and not the other.
-  assert.match(submitResult, /const MATCH_FEE_CENTS = 500;/);
+  // Pins the fee to the shared constant rather than to the literal 500 across
+  // both submit-result and resolve-dispute.
   assert.match(submitResult, /amount_cents: MATCH_FEE_CENTS,/);
+  assert.match(resolveDispute, /amount_cents: MATCH_FEE_CENTS,/);
 });
 
 test('match fees are recorded even when submissions transition to disputed', () => {

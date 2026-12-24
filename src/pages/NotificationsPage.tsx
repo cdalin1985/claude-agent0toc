@@ -17,8 +17,9 @@ import type { Notification } from '../types/database';
 const TYPE_ICONS: Record<string, string> = {
   challenge_received: '⚔️',
   challenge_accepted: '✅',
-  challenge_declined: '❌',
-  challenge_expired:  '⏰',
+  challenge_declined:  '❌',
+  challenge_cancelled: '🤝',
+  challenge_expired:   '⏰',
   match_scheduled:    '📅',
   match_reminder:      '🎱',
   match_reminder_24h:  '⏰',

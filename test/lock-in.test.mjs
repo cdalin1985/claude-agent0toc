@@ -56,14 +56,18 @@ test('being challenged first lapses the right, in the same statement', () => {
   assert.match(code, /SET lock_in_right = false\s*\n\s*WHERE id = NEW\.challenged_id AND lock_in_right = true/);
 });
 
-test('the right is spent only once the challenge actually exists', () => {
+test('the right is spent atomically by trigger only once the challenge actually exists', () => {
   // Clearing it before the insert would burn the right on a challenge refused
-  // by the range check, the weekly limit or a cooldown.
+  // by the range check, the weekly limit or a cooldown; clearing it in a
+  // separate edge-function update could silently fail and leave lock_in_right
+  // stuck true. An AFTER INSERT trigger runs inside the same transaction only
+  // once the insert succeeds.
+  const canonMigration = read('supabase/migrations/20261224090000_canon_rules_lockin_rank1_venue.sql');
   assert.match(createChallenge, /const lockedIn = challenger\.lock_in_right === true;/);
   assert.match(createChallenge, /locked_in: lockedIn/);
-  const spendIndex = createChallenge.indexOf("update({ lock_in_right: false })");
-  const insertIndex = createChallenge.indexOf('.from(\'challenges\').insert(');
-  assert.ok(spendIndex > insertIndex && insertIndex !== -1, 'the right must be cleared after the insert, not before');
+  assert.doesNotMatch(createChallenge, /update\(\{ lock_in_right: false \}\)/);
+  assert.match(canonMigration, /CREATE TRIGGER spend_lock_in_right_trigger\s+AFTER INSERT ON public\.challenges/);
+  assert.match(canonMigration, /IF NEW\.locked_in = true THEN/);
 });
 
 test('the shield gives a sentence rather than a constraint error', () => {

@@ -370,29 +370,46 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
 
   const handleCancel = async (c: ChallengeRow) => {
     setLoading(true);
-    // An admin cancelling on the players' behalf must not cost the challenger
-    // one of their two weekly challenges, so this records a wash rather than a
-    // withdrawal — see countsAgainstWeeklyLimit in the create-challenge function.
-    const { error } = await supabase.from('challenges').update({ status: 'cancelled', cancel_reason: 'wash' }).eq('id', c.id);
-    if (error) {
-      setActionError(failureMessage("Could not cancel that challenge", error.message));
+    setActionError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setActionError('Session expired — please log in again.'); return; }
+      // Routed through the service-role edge function so RLS does not silently
+      // turn the cancel into a 0-row no-op, any linked scheduled match is
+      // closed, and audit_events + activity_feed are recorded.
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/respond-to-challenge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ challenge_id: c.id, action: 'admin_cancel' }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok || json.error) {
+        setActionError(json.error ?? 'Could not cancel that challenge.');
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
+      qc.invalidateQueries({ queryKey: ['admin-active-matches'] });
+      qc.invalidateQueries({ queryKey: ['challenges'] });
+      qc.invalidateQueries({ queryKey: ['matches'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+      qc.invalidateQueries({ queryKey: ['audit-events'] });
+      resetAction();
+    } catch {
+      setActionError('Connection problem — could not cancel that challenge. Try again.');
+    } finally {
       setLoading(false);
-      return;
     }
-    qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
-    setLoading(false);
-    resetAction();
   };
 
   const handleForfeit = async (c: ChallengeRow) => {
     if (!winnerId || !c.match_id) return;
     setLoading(true);
+    setActionError('');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { setLoading(false); resetAction(); return; }
     const challengerWon = winnerId === c.challenger_id;
-    // A forfeit moves ladder positions. Failing silently and then closing the
-    // panel as if it worked leaves the admin believing a rank change happened
-    // that did not.
+    // A forfeit moves ladder positions. resolve-dispute marks both the match
+    // (resolved) and the linked challenge (forfeited) under the service role.
     try {
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/resolve-dispute`, {
         method: 'POST',
@@ -404,18 +421,12 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
           final_score_player2: challengerWon ? 0 : c.race_length,
           notes: 'Admin forfeit',
           force_complete: true,
+          is_forfeit: true,
         }),
       });
       const json = await res.json().catch(() => ({})) as { error?: string };
       if (!res.ok || json.error) {
         setActionError(json.error ?? 'Could not record that forfeit. Nothing was changed.');
-        return;
-      }
-
-      const { error } = await supabase.from('challenges').update({ status: 'forfeited' }).eq('id', c.id);
-      if (error) {
-        // The match result landed; only the challenge row is out of step.
-        setActionError(failureMessage("The result was recorded but the challenge did not close", error.message));
         return;
       }
     } catch {
@@ -425,7 +436,11 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
       setLoading(false);
     }
     qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
+    qc.invalidateQueries({ queryKey: ['admin-active-matches'] });
     qc.invalidateQueries({ queryKey: ['rankings'] });
+    qc.invalidateQueries({ queryKey: ['challenges'] });
+    qc.invalidateQueries({ queryKey: ['matches'] });
+    qc.invalidateQueries({ queryKey: ['audit-events'] });
     resetAction();
   };
 

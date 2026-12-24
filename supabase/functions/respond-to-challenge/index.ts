@@ -44,10 +44,119 @@ serve(async (req) => {
     //
     // 'cancel' stays open: that is the challenger clearing away their own dead
     // challenge, which harms no one and leaves the ladder unchanged.
-    if (challenge.status === 'expired' && action !== 'cancel') {
+    if (challenge.status === 'expired' && action !== 'cancel' && action !== 'admin_cancel') {
       return new Response(JSON.stringify({
         error: `This challenge expired on ${formatLeagueDateTime(challenge.expires_at)}. Nobody is penalised for an expired challenge — ask them for a fresh one.`,
       }), { status: 409, headers: cors });
+    }
+
+    // Admin actions do not require the caller to hold a claimed player profile.
+    if (action === 'reverse_decline') {
+      const { data: actorProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
+      if (!actorProfile || !['admin', 'super_admin'].includes(actorProfile.role)) {
+        return new Response(JSON.stringify({ error: 'Admin access required.' }), { status: 403, headers: cors });
+      }
+
+      const { error: rpcError } = await supabase.rpc('reverse_challenge_decline_forfeit', {
+        p_challenge_id: challenge_id,
+        p_actor_profile_id: user.id,
+      });
+      if (rpcError) {
+        console.error(`[respond-to-challenge] reverse decline failed for ${challenge_id}: ${rpcError.message}`);
+        return new Response(JSON.stringify({ error: 'Could not reverse that decline. The rankings or stats may have moved since.' }), { status: 409, headers: cors });
+      }
+
+      const { data: challengerPlayer } = await supabase.from('players').select('full_name').eq('id', challenge.challenger_id).single();
+      const { data: challengedPlayer } = await supabase.from('players').select('full_name').eq('id', challenge.challenged_id).single();
+      await Promise.all([
+        sendPush(
+          supabase,
+          challenge.challenger_id,
+          '↩️ Decline reversed by admin',
+          `Your ${challenge.discipline} challenge with ${challengedPlayer?.full_name ?? 'the challenged player'} is pending again.`,
+          '/challenges',
+        ),
+        sendPush(
+          supabase,
+          challenge.challenged_id,
+          '↩️ Decline reversed by admin',
+          `${challengerPlayer?.full_name ?? 'The challenger'}'s challenge is pending again — respond when you can.`,
+          '/challenges',
+        ),
+      ]);
+
+      return new Response(JSON.stringify({ success: true }), { headers: { ...cors, 'Content-Type': 'application/json' } });
+    }
+
+    if (action === 'admin_cancel') {
+      const { data: actorProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
+      if (!actorProfile || !['admin', 'super_admin'].includes(actorProfile.role)) {
+        return new Response(JSON.stringify({ error: 'Admin access required.' }), { status: 403, headers: cors });
+      }
+
+      const cancellableStatuses = ['pending', 'accepted', 'scheduled', 'in_progress'];
+      if (!cancellableStatuses.includes(challenge.status)) {
+        return new Response(JSON.stringify({ error: 'This challenge is already closed.' }), { status: 409, headers: cors });
+      }
+
+      // An admin cancelling on the players' behalf must not cost the challenger
+      // one of their weekly challenges, so record cancel_reason = 'wash' (without
+      // applying a post_wash cooldown).
+      const { data: adminCancelled, error: adminCancelError } = await supabase
+        .from('challenges')
+        .update({ status: 'cancelled', cancel_reason: 'wash' })
+        .eq('id', challenge_id)
+        .in('status', cancellableStatuses)
+        .select('id');
+      if (adminCancelError) throw adminCancelError;
+      if (!adminCancelled?.length) {
+        return new Response(JSON.stringify({ error: 'This challenge has already moved on. Refresh and take another look.' }), { status: 409, headers: cors });
+      }
+
+      // Supersede any outstanding scheduling proposal so no orphan remains.
+      const { error: proposalCloseError } = await supabase
+        .from('challenge_proposals')
+        .update({ status: 'superseded', responded_at: new Date().toISOString() })
+        .eq('challenge_id', challenge_id)
+        .eq('status', 'pending');
+      if (proposalCloseError) throw proposalCloseError;
+
+      // Close any linked scheduled (or in_progress) match as called off (winner_id NULL).
+      const { data: closedMatches, error: adminMatchCloseError } = await supabase
+        .from('matches')
+        .update({ status: 'resolved' })
+        .eq('challenge_id', challenge_id)
+        .in('status', ['scheduled', 'in_progress'])
+        .select('id');
+      if (adminMatchCloseError) throw adminMatchCloseError;
+
+      const { error: adminAuditError } = await supabase.from('audit_events').insert({
+        actor_profile_id: user.id,
+        action: 'admin_cancel_challenge',
+        target_type: 'challenge',
+        target_id: challenge_id,
+        detail: {
+          previous_status: challenge.status,
+          cancel_reason: 'wash',
+          closed_match_ids: (closedMatches ?? []).map((m: { id: string }) => m.id),
+        },
+      });
+      if (adminAuditError) throw adminAuditError;
+
+      const [{ data: challengerPlayer }, { data: challengedPlayer }] = await Promise.all([
+        supabase.from('players').select('full_name').eq('id', challenge.challenger_id).single(),
+        supabase.from('players').select('full_name').eq('id', challenge.challenged_id).single(),
+      ]);
+
+      const { error: adminActivityError } = await supabase.from('activity_feed').insert({
+        event_type: 'challenge_cancelled',
+        headline: `Admin cancelled ${challengerPlayer?.full_name ?? '?'} vs ${challengedPlayer?.full_name ?? '?'} (${challenge.discipline}).`,
+        detail: `Race to ${challenge.race_length} · no ranking change, weekly slot refunded`,
+        actor_player_id: null,
+      });
+      if (adminActivityError) throw adminActivityError;
+
+      return new Response(JSON.stringify({ success: true }), { headers: { ...cors, 'Content-Type': 'application/json' } });
     }
 
     const { data: callerPlayer } = await supabase.from('players').select('id, full_name').eq('profile_id', user.id).single();
@@ -224,6 +333,12 @@ serve(async (req) => {
       }
 
       const scheduledAt = new Date(proposal.scheduled_at);
+      if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() - 5 * 60 * 1000) {
+        return new Response(JSON.stringify({
+          error: 'That suggested time has already passed. Suggest a new time instead.',
+        }), { status: 409, headers: cors });
+      }
+
       const { data: settings } = await supabase.from('league_settings').select('match_play_days').single();
       // README: "Once accepted, the match must be played within 10 days."
       // expire_overdue_matches() reads this deadline and rules anything past it a wash.
@@ -344,46 +459,18 @@ serve(async (req) => {
         ),
       ]);
 
-    } else if (action === 'reverse_decline') {
-      const { data: actorProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
-      if (!actorProfile || !['admin', 'super_admin'].includes(actorProfile.role)) {
-        return new Response(JSON.stringify({ error: 'Admin access required.' }), { status: 403, headers: cors });
-      }
-
-      const { error: rpcError } = await supabase.rpc('reverse_challenge_decline_forfeit', {
-        p_challenge_id: challenge_id,
-        p_actor_profile_id: user.id,
-      });
-      if (rpcError) {
-        console.error(`[respond-to-challenge] reverse decline failed for ${challenge_id}: ${rpcError.message}`);
-        return new Response(JSON.stringify({ error: 'Could not reverse that decline. The rankings or stats may have moved since.' }), { status: 409, headers: cors });
-      }
-
-      const { data: challengerPlayer } = await supabase.from('players').select('full_name').eq('id', challenge.challenger_id).single();
-      const { data: challengedPlayer } = await supabase.from('players').select('full_name').eq('id', challenge.challenged_id).single();
-      await Promise.all([
-        sendPush(
-          supabase,
-          challenge.challenger_id,
-          '↩️ Decline reversed by admin',
-          `Your ${challenge.discipline} challenge with ${challengedPlayer?.full_name ?? 'the challenged player'} is pending again.`,
-          '/challenges',
-        ),
-        sendPush(
-          supabase,
-          challenge.challenged_id,
-          '↩️ Decline reversed by admin',
-          `${challengerPlayer?.full_name ?? 'The challenger'}'s challenge is pending again — respond when you can.`,
-          '/challenges',
-        ),
-      ]);
-
     } else if (action === 'wash') {
-      // Either player can declare a scheduling wash — treated as if the challenge never happened
+      // Either player can declare a scheduling wash once scheduling has begun
+      // ('accepted' or 'scheduled', before the match starts). Pending challenges
+      // cannot be washed — otherwise a challenged player could dodge "Declining =
+      // Forfeit" and burn the challenger's weekly slot.
       const isChallenger = challenge.challenger_id === callerPlayer.id;
       const isChallenged  = challenge.challenged_id === callerPlayer.id;
       if (!isChallenger && !isChallenged) return new Response(JSON.stringify({ error: 'Not authorized.' }), { status: 403, headers: cors });
-      if (!['pending', 'accepted', 'scheduled'].includes(challenge.status)) {
+      if (challenge.status === 'pending') {
+        return new Response(JSON.stringify({ error: 'A pending challenge cannot be washed. Accept and propose a time, decline, or have the challenger cancel it.' }), { status: 409, headers: cors });
+      }
+      if (!['accepted', 'scheduled'].includes(challenge.status)) {
         return new Response(JSON.stringify({ error: 'Challenge cannot be washed at this stage.' }), { status: 409, headers: cors });
       }
 
@@ -402,18 +489,14 @@ serve(async (req) => {
         return new Response(JSON.stringify({ error: 'This match is already under way. Submit the result, or ask an admin if something went wrong.' }), { status: 409, headers: cors });
       }
 
-      // A wash is a failure to agree on a time, so it only exists once there was
-      // a time to agree on. Washing a still-pending challenge is really the
-      // challenger walking away, and is recorded as such — only a true wash is
-      // refunded against the weekly challenge limit.
-      const cancelReason = challenge.status === 'pending' ? 'withdrawn' : 'wash';
+      const cancelReason = 'wash';
 
-      // Cancel with no penalties — no cooldowns, no rank changes
+      // Cancel as a scheduling wash — no ranking change, weekly slot refunded
       const { data: washed, error: cancelError } = await supabase
         .from('challenges')
         .update({ status: 'cancelled', cancel_reason: cancelReason })
         .eq('id', challenge_id)
-        .in('status', ['pending', 'accepted', 'scheduled'])
+        .in('status', ['accepted', 'scheduled'])
         .select('id');
       if (cancelError) throw cancelError;
       // Someone else moved the challenge on between the read and this write.
@@ -430,10 +513,7 @@ serve(async (req) => {
 
       // "If both players give times but can't agree match is a wash challenging
       // player will sit for 24 hrs. The challenged player may challenge up
-      // immediately." Only the challenger, and only on a true wash -- a
-      // 'withdrawn' challenge never reached a time to disagree about, and the
-      // rulebook says nothing about sitting the challenger for walking away
-      // before it was accepted. That one already costs them a weekly slot.
+      // immediately." Only the challenger sits for 24h on a wash.
       let washCooldownId: string | null = null;
       if (cancelReason === 'wash') {
         const { data: cooldownId, error: washCooldownError } = await supabase
@@ -455,29 +535,46 @@ serve(async (req) => {
       if (washActivityError) throw washActivityError;
 
       const otherPlayerId = isChallenger ? challenge.challenged_id : challenge.challenger_id;
+      const otherIsChallenger = otherPlayerId === challenge.challenger_id;
+      const washNotifyBody = washCooldownId
+        ? (otherIsChallenger
+          ? `${callerPlayer.full_name} called your ${challenge.discipline} challenge a wash. No ranking change or weekly slot used — as the challenger, you wait 24h before challenging up again.`
+          : `${callerPlayer.full_name} called your ${challenge.discipline} challenge a wash. No ranking change — you can challenge up immediately.`)
+        : `${callerPlayer.full_name} called your ${challenge.discipline} challenge a wash. No ranking change or weekly slot used.`;
       const { error: washNotifyError } = await supabase.from('notifications').insert({
         player_id: otherPlayerId,
-        type: 'challenge_expired',
+        type: 'challenge_cancelled',
         title: '🤝 Challenge washed',
-        body: `${callerPlayer.full_name} called your ${challenge.discipline} challenge a wash. No penalty for either of you.`,
+        body: washNotifyBody,
         reference_id: challenge_id,
         reference_type: 'challenge',
       });
       if (washNotifyError) throw washNotifyError;
-      await sendPush(supabase, otherPlayerId, '🤝 Challenge washed', `${callerPlayer.full_name} called your ${challenge.discipline} challenge a wash.`, '/challenges', 'challenge_cancelled');
+      await sendPush(supabase, otherPlayerId, '🤝 Challenge washed', washNotifyBody, '/challenges', 'challenge_cancelled');
 
     } else if (action === 'cancel') {
-      // Challenger cancels their own pending challenge
+      // Challenger cancels their own pending challenge or clears an expired one
       if (challenge.challenger_id !== callerPlayer.id) return new Response(JSON.stringify({ error: 'Not authorized.' }), { status: 403, headers: cors });
-      if (challenge.status !== 'pending') return new Response(JSON.stringify({ error: 'Can only cancel pending challenges.' }), { status: 400, headers: cors });
-      // Withdrawing your own challenge still spends it — see countsAgainstWeeklyLimit
-      // in create-challenge.
-      const { data: withdrawn, error: withdrawError } = await supabase
-        .from('challenges')
-        .update({ status: 'cancelled', cancel_reason: 'withdrawn' })
-        .eq('id', challenge_id)
-        .eq('status', 'pending')
-        .select('id');
+      if (!['pending', 'expired'].includes(challenge.status)) {
+        return new Response(JSON.stringify({ error: 'Can only cancel pending or expired challenges.' }), { status: 400, headers: cors });
+      }
+      const wasExpired = challenge.status === 'expired';
+      // Withdrawing your own pending challenge still spends a weekly slot — see
+      // countsAgainstWeeklyLimit in create-challenge. Clearing an already-expired
+      // challenge uses 'overdue' so it remains penalty-free.
+      const { data: withdrawn, error: withdrawError } = wasExpired
+        ? await supabase
+            .from('challenges')
+            .update({ status: 'cancelled', cancel_reason: 'overdue' })
+            .eq('id', challenge_id)
+            .eq('status', 'expired')
+            .select('id')
+        : await supabase
+            .from('challenges')
+            .update({ status: 'cancelled', cancel_reason: 'withdrawn' })
+            .eq('id', challenge_id)
+            .eq('status', 'pending')
+            .select('id');
       if (withdrawError) throw withdrawError;
       if (!withdrawn?.length) {
         return new Response(JSON.stringify({ error: 'This challenge has already been answered. Refresh and take another look.' }), { status: 409, headers: cors });
@@ -486,7 +583,9 @@ serve(async (req) => {
       const { data: challengedPlayer } = await supabase.from('players').select('full_name').eq('id', challenge.challenged_id).single();
       const { error: cancelActivityError } = await supabase.from('activity_feed').insert({
         event_type: 'challenge_cancelled',
-        headline: `${callerPlayer.full_name} cancelled their pending ${challenge.discipline} challenge to ${challengedPlayer?.full_name ?? '?'}.`,
+        headline: wasExpired
+          ? `${callerPlayer.full_name} cleared their expired ${challenge.discipline} challenge to ${challengedPlayer?.full_name ?? '?'}.`
+          : `${callerPlayer.full_name} cancelled their pending ${challenge.discipline} challenge to ${challengedPlayer?.full_name ?? '?'}.`,
         actor_player_id: callerPlayer.id,
       });
       if (cancelActivityError) throw cancelActivityError;
