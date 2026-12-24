@@ -15,6 +15,8 @@ import { InactivePlayerBanner } from '../components/InactivePlayerBanner';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { CardSkeleton } from '../components/Skeleton';
+import { EmptyState } from '../components/EmptyState';
+import { QueryError } from '../components/QueryError';
 import { formatDate } from '../utils/time';
 import type { Match, PlayerDisciplineStats, PlayerVenueStats, PlayerPreferences } from '../types/database';
 
@@ -35,7 +37,13 @@ export default function PlayerPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { player: myPlayer } = useAuthStore();
-  const { data: rankings = [] } = useRankings();
+  const {
+    data: rankings = [],
+    isLoading: rankingsLoading,
+    isError: rankingsError,
+    refetch: refetchRankings,
+    isRefetching: rankingsRefetching,
+  } = useRankings();
   const [discTab, setDiscTab]         = useState<Discipline>('8 Ball');
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('All');
 
@@ -137,6 +145,7 @@ export default function PlayerPage() {
   const showDetails = prefs?.show_profile_details ?? true;
   const showStats   = prefs?.show_stats_publicly ?? true;
   const isSelf      = myPlayer?.id === id;
+  const canSeeDetails = showDetails || isSelf;
 
   const { data: leagueSettings } = useLeagueSettings();
   // Venues are admin-editable, so the tabs come from settings. A venue added in
@@ -154,11 +163,40 @@ export default function PlayerPage() {
   const vsWinPct = vs && vs.matches_played > 0 ? Math.round((vs.wins / vs.matches_played) * 100) : 0;
   const vsAvgRace = vs && vs.matches_played > 0 ? (vs.total_race_length / vs.matches_played).toFixed(1) : '—';
 
-  if (!targetRanking) {
+  if (rankingsError && !targetRanking) {
+    return (
+      <div className="min-h-screen px-4 pt-8">
+        <QueryError
+          message="Couldn't load this player's profile. Check your signal and try again."
+          onRetry={() => refetchRankings()}
+          retrying={rankingsRefetching}
+        />
+      </div>
+    );
+  }
+
+  if (rankingsLoading) {
     return (
       <div className="min-h-screen px-4 pt-8 space-y-4">
         <CardSkeleton lines={4} />
         <CardSkeleton lines={3} />
+      </div>
+    );
+  }
+
+  if (!targetRanking) {
+    return (
+      <div className="min-h-screen px-4 pt-8">
+        <EmptyState
+          icon="🎱"
+          title="Player Not Found"
+          message="This player isn't on the league list right now."
+          action={
+            <Button variant="primary" onClick={() => navigate('/rankings')}>
+              Back to The List
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -192,7 +230,7 @@ export default function PlayerPage() {
       {/* Hero card */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
         <GlassCard className="p-6 text-center relative overflow-hidden mb-4">
-          {showDetails && player.banner_url && (
+          {canSeeDetails && player.banner_url && (
             <div
               className="absolute inset-0 opacity-25 pointer-events-none bg-cover bg-center"
               style={{ backgroundImage: `url(${player.banner_url})` }}
@@ -204,10 +242,10 @@ export default function PlayerPage() {
             <InactivePlayerBanner playerName={player.full_name} />
           )}
           <h1 className="font-[Bebas_Neue] text-4xl text-[#E8E2D6]">{player.full_name}</h1>
-          {showDetails && player.nickname && (
+          {canSeeDetails && player.nickname && (
             <div className="font-[Barlow] text-sm text-[#9CA3AF] -mt-1">“{player.nickname}”</div>
           )}
-          {showDetails && player.tagline && (
+          {canSeeDetails && player.tagline && (
             <p className="text-[#C9C3B8] text-sm font-[Barlow] italic mt-1 max-w-xs mx-auto leading-snug">
               {player.tagline}
             </p>
@@ -215,7 +253,7 @@ export default function PlayerPage() {
           <div className="flex items-center justify-center flex-wrap gap-2 mt-2">
             <span
               className="font-[Azeret_Mono] text-2xl font-bold"
-              style={{ color: (showDetails && player.accent_color) || '#C62828' }}
+              style={{ color: (canSeeDetails && player.accent_color) || '#C62828' }}
             >
               #{ranking.position}
             </span>
@@ -231,7 +269,7 @@ export default function PlayerPage() {
               Robustness: {metrics.fargo_robustness}
             </div>
           )}
-          {showDetails && (player.home_venue || player.years_playing !== null || player.cue_brand) && (
+          {canSeeDetails && (player.home_venue || player.years_playing !== null || player.cue_brand) && (
             <div className="flex items-center justify-center flex-wrap gap-2 mt-3">
               {player.home_venue && <Badge variant="default">📍 {player.home_venue}</Badge>}
               {player.years_playing !== null && (
@@ -242,7 +280,7 @@ export default function PlayerPage() {
               {player.cue_brand && <Badge variant="default">🎯 {player.cue_brand}</Badge>}
             </div>
           )}
-          {showDetails && player.bio && (
+          {canSeeDetails && player.bio && (
             <p className="text-[#9CA3AF] text-sm font-[Barlow] mt-3 max-w-xs mx-auto leading-snug">
               {player.bio}
             </p>
@@ -413,7 +451,7 @@ export default function PlayerPage() {
       </>)}
 
       {/* Head-to-head */}
-      {h2h.length > 0 && myPlayer && (
+      {!isSelf && h2h.length > 0 && myPlayer && (
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.14, duration: 0.35 }}>
           <GlassCard className="p-4 mb-4">
             <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Head to Head</h2>

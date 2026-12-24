@@ -338,7 +338,11 @@ export const Layout: React.FC = () => {
         style={{
           // Clears the taller bottom bar plus the iPhone home-indicator area.
           paddingBottom: showNav ? 'calc(72px + max(env(safe-area-inset-bottom), 8px))' : 0,
-          paddingTop: showNav ? '80px' : isOffline ? '36px' : 0,
+          paddingTop: showNav
+            ? 'calc(80px + env(safe-area-inset-top))'
+            : isOffline
+              ? 'calc(36px + env(safe-area-inset-top))'
+              : 'env(safe-area-inset-top)',
           minHeight: '100svh',
         }}
       >

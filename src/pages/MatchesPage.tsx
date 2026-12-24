@@ -133,7 +133,7 @@ export default function MatchesPage() {
                 key={m.id}
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.04 }}
+                transition={{ delay: Math.min(i * 0.03, 0.25) }}
               >
                 <GlassCard hover className="p-4" onClick={() => navigate(`/match/${m.id}`)}>
                   <div className="flex items-center gap-3">
@@ -153,7 +153,17 @@ export default function MatchesPage() {
                     {!calledOff && (m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
                       <div className="text-right shrink-0">
                         <div className="font-[Azeret_Mono] font-bold text-2xl">
-                          <span style={{ color: won ? '#22C55E' : '#EF4444' }}>{myScore}</span>
+                          <span
+                            style={{
+                              color: m.status === 'in_progress'
+                                ? '#E8E2D6'
+                                : won
+                                  ? '#22C55E'
+                                  : '#EF4444',
+                            }}
+                          >
+                            {myScore}
+                          </span>
                           <span className="text-[#9CA3AF] mx-1">–</span>
                           <span className="text-[#E8E2D6]">{theirScore}</span>
                         </div>

@@ -9,7 +9,7 @@ interface UIState {
 
 export const useUIStore = create<UIState>((set) => ({
   soundEnabled: true,
-  isOffline: false,
+  isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
   setSoundEnabled: (soundEnabled) => set({ soundEnabled }),
   setIsOffline: (isOffline) => set({ isOffline }),
 }));
