@@ -14,6 +14,7 @@ import { EmptyState } from '../components/EmptyState';
 import { CoachTip } from '../components/CoachTip';
 import { RankingRowSkeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
+import { PlayerStatusStrip } from '../components/PlayerStatusStrip';
 import { formatDateTime, getLocalDateString } from '../utils/time';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
 import type { Challenge, ChallengeProposal } from '../types/database';
@@ -400,7 +401,9 @@ export default function ChallengesPage() {
   const handleSuccess = () => {
     setResponding(null);
     qc.invalidateQueries({ queryKey: ['challenges'] });
+    qc.invalidateQueries({ queryKey: ['challenge-proposals'] });
     qc.invalidateQueries({ queryKey: ['matches'] });
+    qc.invalidateQueries({ queryKey: ['player-status'] });
   };
 
   const callFn = async (body: object) => {
@@ -414,6 +417,8 @@ export default function ChallengesPage() {
     const json = await res.json().catch(() => ({})) as { error?: string };
     if (!res.ok || json.error) throw new Error(json.error ?? 'Something went wrong. Please try again.');
     qc.invalidateQueries({ queryKey: ['challenges'] });
+    qc.invalidateQueries({ queryKey: ['challenge-proposals'] });
+    qc.invalidateQueries({ queryKey: ['player-status'] });
   };
 
   const runChallengeAction = async (challengeId: string, action: 'cancel' | 'wash') => {
@@ -434,7 +439,15 @@ export default function ChallengesPage() {
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4">
-      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-5">Challenges</h1>
+      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-3">Challenges</h1>
+
+      {player && (
+        <PlayerStatusStrip
+          playerId={player.id}
+          lockInRight={rankings.find((r) => r.player.id === player.id)?.player.lock_in_right ?? player.lock_in_right}
+          className="mb-4"
+        />
+      )}
 
       {listError && (
         <div className="mb-4 p-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/5">

@@ -12,6 +12,10 @@ import {
   DoorOpen,
   ArrowRight,
   X,
+  CurrencyDollar,
+  ClockCounterClockwise,
+  BookOpen,
+  ShieldCheck,
 } from '@phosphor-icons/react';
 import { useAuthStore } from '../stores/authStore';
 import { useModalDialog } from '../hooks/useModalDialog';
@@ -44,6 +48,9 @@ const menuItems: MenuItem[] = [
   { path: '/challenges', label: 'Challenges', icon: Sword },
   { path: '/matches', label: 'Matches', icon: Flame },
   { path: '/notifications', label: 'Alerts', icon: Bell, badge: true },
+  { path: '/treasury', label: 'Treasury', icon: CurrencyDollar },
+  { path: '/activity', label: 'League Journal', icon: ClockCounterClockwise },
+  { path: '/rules', label: 'League Rules', icon: BookOpen },
   { path: PROFILE, label: 'Profile', icon: User },
 ];
 
@@ -51,6 +58,10 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { profile, player } = useAuthStore();
+  const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const visibleItems: MenuItem[] = isAdmin
+    ? [...menuItems, { path: '/admin', label: 'Admin Dashboard', icon: ShieldCheck }]
+    : menuItems;
 
   // Their own player page, the same destination RankingsPage uses for everyone
   // else. A member who has not claimed a profile has no player row and so no
@@ -139,8 +150,9 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
 
             {/* Profile Section */}
             {profile && (
-              <motion.div
-                className="shrink-0 px-4 py-4 border-b cursor-pointer transition-opacity hover:opacity-80"
+              <motion.button
+                type="button"
+                className="shrink-0 w-full text-left px-4 py-4 border-b cursor-pointer transition-opacity hover:opacity-80"
                 onClick={() => handleNavigate(profilePath)}
                 style={{ borderColor: 'var(--color-border-default)' }}
                 whileTap={{ scale: 0.98 }}
@@ -148,10 +160,10 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                 <div className="flex items-center gap-3">
                   {/* Avatar */}
                   <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold"
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
                     style={{
                       backgroundColor: 'var(--color-accent-primary)',
-                      color: 'white',
+                      color: 'var(--toc-theme-on-accent, #ffffff)',
                     }}
                   >
                     {(profile.display_name || profile.email)?.[0]?.toUpperCase() || 'U'}
@@ -162,40 +174,42 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                       {profile.display_name || profile.email}
                     </div>
                     <div className="text-xs capitalize truncate" style={{ color: 'var(--color-text-secondary)' }}>
-                      {profile.role}
+                      {profile.role.replace(/_/g, ' ')}
                     </div>
                   </div>
                   {/* Arrow */}
-                  <ArrowRight size={16} style={{ color: 'var(--color-text-tertiary)' }} />
+                  <ArrowRight size={16} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)' }} />
                 </div>
-              </motion.div>
+              </motion.button>
             )}
 
             {/* Navigation Items */}
-            <div className="flex-1 overflow-y-auto py-4 px-2">
-              {menuItems.map((item, index) => {
+            <div className="flex-1 overflow-y-auto py-3 px-2">
+              {visibleItems.map((item, index) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === resolvePath(item.path);
 
                 return (
                   <motion.button
                     key={item.path}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleNavigate(resolvePath(item.path))}
-                    className="w-full flex items-center justify-between px-4 py-3 rounded-lg mb-2 transition-colors relative border-l-3 hover:opacity-80"
+                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg mb-1 transition-colors relative border-l-3 hover:opacity-80"
                     style={{
-                      backgroundColor: isActive ? 'rgba(198, 40, 40, 0.1)' : 'transparent',
+                      backgroundColor: isActive ? 'color-mix(in srgb, var(--color-accent-primary) 14%, transparent)' : 'transparent',
                       color: isActive ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)',
                       borderLeftColor: isActive ? 'var(--color-accent-primary)' : 'transparent',
                     }}
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.05, duration: 0.3 }}
+                    transition={{ delay: index * 0.03, duration: 0.25 }}
                     whileHover={{ x: 4 }}
                     whileTap={{ scale: 0.98 }}
                   >
                     <div className="flex items-center gap-3 relative">
                       <div className="relative">
-                        <Icon size={20} weight="bold" />
+                        <Icon size={20} weight="bold" aria-hidden="true" />
                         {item.badge && unreadCount > 0 && (
                           <AnimatePresence>
                             <motion.span
@@ -213,7 +227,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                       </div>
                       <span className="text-sm font-medium">{item.label}</span>
                     </div>
-                    {isActive && <ArrowRight size={16} />}
+                    {isActive && <ArrowRight size={16} aria-hidden="true" />}
                   </motion.button>
                 );
               })}

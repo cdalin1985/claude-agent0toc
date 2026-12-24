@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
-import { LogOut, User, Volume2, VolumeX, Shield, Bell, BellOff, FileText, Camera, X, Swords, Clock, Trophy } from 'lucide-react';
+import { LogOut, User, Shield, Bell, BellOff, FileText, Camera, X, Swords, Clock, Trophy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { failureMessage } from '../lib/humanError';
 import { useAuthStore } from '../stores/authStore';
-import { useUIStore } from '../stores/uiStore';
 import { useRankings } from '../hooks/useRankings';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useLeagueSettings, venuesFrom } from '../hooks/useLeagueSettings';
@@ -85,7 +84,6 @@ function ToggleRow({
 export default function SettingsPage() {
   const navigate  = useNavigate();
   const { profile, player, setPlayer, reset } = useAuthStore();
-  const { soundEnabled, setSoundEnabled } = useUIStore();
   const {
     supported: pushSupported,
     subscribed: pushSubscribed,
@@ -144,7 +142,7 @@ export default function SettingsPage() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('push_delivery_status');
       if (error) throw error;
-      return data ?? {};
+      return (data as { reminders_can_push?: boolean } | null) ?? {};
     },
   });
   // Absent or still loading is treated as "fine": a failed status read must not
@@ -230,14 +228,20 @@ export default function SettingsPage() {
    * thumb, and reverted with an explanation if the write fails — a toggle that
    * silently springs back is the worst version of this.
    */
-  const setPreference = async (key: keyof PlayerPreferences, value: boolean) => {
+  type BooleanPreferenceKey = Exclude<keyof PlayerPreferences, 'player_id' | 'updated_at'>;
+
+  const setPreference = async (key: BooleanPreferenceKey, value: boolean) => {
     if (!player || !prefs) return;
     const previous = prefs;
     setPrefs({ ...prefs, [key]: value });
     setPrefsError('');
+    const update: Partial<Omit<PlayerPreferences, 'player_id'>> = {
+      [key]: value,
+      updated_at: new Date().toISOString(),
+    };
     const { error } = await supabase
       .from('player_preferences')
-      .update({ [key]: value, updated_at: new Date().toISOString() })
+      .update(update)
       .eq('player_id', player.id);
     if (error) {
       setPrefs(previous);
@@ -690,23 +694,18 @@ export default function SettingsPage() {
       {/* Preferences */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
         <GlassCard className="p-5">
-          <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-4">Preferences</h2>
+          <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Device Notifications</h2>
 
-          <div className="flex items-center justify-between py-3 border-b border-white/5">
-            <div className="flex items-center gap-3">
-              {soundEnabled ? <Volume2 size={18} className="text-[#9CA3AF]" /> : <VolumeX size={18} className="text-[#9CA3AF]" />}
-              <div>
-                <div className="font-[Barlow] font-medium text-[#E8E2D6] text-sm">Sound Effects</div>
-                <div className="text-[#9CA3AF] text-xs font-[Barlow]">UI sounds and celebrations</div>
-              </div>
+          {!pushSupported && (
+            <div className="flex items-start gap-3 py-2 text-xs font-[Barlow] text-[#9CA3AF]">
+              <BellOff size={18} aria-hidden="true" className="text-[#9CA3AF] shrink-0 mt-0.5" />
+              <p>
+                Push notifications aren&rsquo;t available in this browser tab. On iPhone, open{' '}
+                <span className="text-[#E8E2D6]">toc.monster</span> in Safari, tap{' '}
+                <strong className="text-[#E8E2D6]">Share → Add to Home Screen</strong>, and open the installed app to enable phone alerts.
+              </p>
             </div>
-            <button
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`w-12 h-6 rounded-full transition-colors relative ${soundEnabled ? 'bg-[#C62828]' : 'bg-[#333]'}`}
-            >
-              <div className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${soundEnabled ? 'translate-x-6' : 'translate-x-0.5'}`} />
-            </button>
-          </div>
+          )}
 
           {pushSupported && (
             <div className="flex items-center justify-between py-3">
@@ -859,7 +858,7 @@ export default function SettingsPage() {
                     left in place, so putting the row back is a one-line change
                     the day something actually sends activity pushes. */}
                 <ToggleRow
-                  icon={<BellOff size={18} />}
+                  icon={prefs.push_enabled ? <Bell size={18} /> : <BellOff size={18} />}
                   title="Send to My Phone"
                   description="Master switch for push notifications"
                   checked={prefs.push_enabled}

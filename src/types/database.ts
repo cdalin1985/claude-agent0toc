@@ -15,6 +15,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['profiles']['Row'], 'created_at' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['profiles']['Insert']>;
+        Relationships: [];
       };
       players: {
         Row: {
@@ -58,6 +59,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['players']['Row'], 'created_at' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['players']['Insert']>;
+        Relationships: [];
       };
       rankings: {
         Row: {
@@ -70,6 +72,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['rankings']['Row'], 'id' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['rankings']['Insert']>;
+        Relationships: [];
       };
       player_reference_metrics: {
         Row: {
@@ -81,6 +84,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['player_reference_metrics']['Row'], 'id' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['player_reference_metrics']['Insert']>;
+        Relationships: [];
       };
       challenges: {
         Row: {
@@ -111,6 +115,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['challenges']['Row'], 'id' | 'created_at' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['challenges']['Insert']>;
+        Relationships: [];
       };
       matches: {
         Row: {
@@ -151,6 +156,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['matches']['Row'], 'id' | 'created_at' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['matches']['Insert']>;
+        Relationships: [];
       };
       notifications: {
         Row: {
@@ -166,6 +172,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['notifications']['Row'], 'id' | 'created_at'>;
         Update: Partial<Database['public']['Tables']['notifications']['Insert']>;
+        Relationships: [];
       };
       activity_feed: {
         Row: {
@@ -178,6 +185,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['activity_feed']['Row'], 'id' | 'created_at'>;
         Update: Partial<Database['public']['Tables']['activity_feed']['Insert']>;
+        Relationships: [];
       };
       cooldowns: {
         Row: {
@@ -192,6 +200,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['cooldowns']['Row'], 'id' | 'created_at'>;
         Update: Partial<Database['public']['Tables']['cooldowns']['Insert']>;
+        Relationships: [];
       };
       player_season_stats: {
         Row: {
@@ -229,6 +238,7 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<Database['public']['Tables']['player_season_stats']['Insert']>;
+        Relationships: [];
       };
       player_discipline_stats: {
         Row: {
@@ -268,6 +278,7 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<Database['public']['Tables']['player_discipline_stats']['Insert']>;
+        Relationships: [];
       };
       treasury_ledger: {
         Row: {
@@ -297,6 +308,7 @@ export interface Database {
           created_at?: string;
         };
         Update: Partial<Database['public']['Tables']['treasury_ledger']['Insert']>;
+        Relationships: [];
       };
       challenge_forfeiture_events: {
         Row: {
@@ -340,6 +352,7 @@ export interface Database {
           metadata?: Json;
         };
         Update: Partial<Database['public']['Tables']['challenge_forfeiture_events']['Insert']>;
+        Relationships: [];
       };
       player_venue_stats: {
         Row: {
@@ -360,6 +373,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['player_venue_stats']['Row'], 'id' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['player_venue_stats']['Insert']>;
+        Relationships: [];
       };
       player_preferences: {
         Row: {
@@ -377,6 +391,7 @@ export interface Database {
         // inserts — it only ever updates its own.
         Insert: never;
         Update: Partial<Omit<Database['public']['Tables']['player_preferences']['Row'], 'player_id'>>;
+        Relationships: [];
       };
       // The sign-in address an admin expects for each player, used to gate
       // self-service claims. Admin-only by RLS and by grant: deliberately NOT a
@@ -397,6 +412,7 @@ export interface Database {
           updated_at?: string;
         };
         Update: Partial<Omit<Database['public']['Tables']['player_roster_emails']['Row'], 'player_id' | 'created_at'>>;
+        Relationships: [];
       };
       challenge_proposals: {
         Row: {
@@ -417,6 +433,7 @@ export interface Database {
           responded_at?: string | null;
         };
         Update: Partial<Database['public']['Tables']['challenge_proposals']['Insert']>;
+        Relationships: [];
       };
       league_settings: {
         Row: {
@@ -432,11 +449,30 @@ export interface Database {
           match_play_days: number;
           challenge_weekly_limit: number;
           first_challenge_range: number;
+          theme_name: string;
           rank1_enforcement_paused: boolean;
           updated_at: string;
         };
         Insert: Omit<Database['public']['Tables']['league_settings']['Row'], 'id' | 'updated_at'>;
         Update: Partial<Database['public']['Tables']['league_settings']['Insert']>;
+        Relationships: [];
+      };
+      push_subscriptions: {
+        Row: {
+          id: string;
+          player_id: string;
+          subscription: Json;
+          endpoint: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          subscription: Json;
+          created_at?: string;
+        };
+        Update: Partial<Database['public']['Tables']['push_subscriptions']['Insert']>;
+        Relationships: [];
       };
       audit_events: {
         Row: {
@@ -450,6 +486,7 @@ export interface Database {
         };
         Insert: Omit<Database['public']['Tables']['audit_events']['Row'], 'id' | 'created_at'>;
         Update: Partial<Database['public']['Tables']['audit_events']['Insert']>;
+        Relationships: [];
       };
     };
     Views: {
@@ -459,11 +496,13 @@ export interface Database {
       // switch to it without changing a single type.
       players_public: {
         Row: Database['public']['Tables']['players']['Row'];
+        Relationships: [];
       };
       treasury_ledger_effects: {
         Row: Database['public']['Tables']['treasury_ledger']['Row'] & {
           effect_cents: number;
         };
+        Relationships: [];
       };
       treasury_summary: {
         Row: {
@@ -473,6 +512,7 @@ export interface Database {
           entry_count: number;
           last_entry_at: string | null;
         };
+        Relationships: [];
       };
     };
     Functions: {
@@ -490,8 +530,32 @@ export interface Database {
         };
         Returns: void;
       };
+      admin_reorder_rankings: {
+        Args: {
+          p_player_ids: string[];
+        };
+        Returns: void;
+      };
+      push_delivery_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      player_accepts_notification: {
+        Args: {
+          p_player_id: string;
+          p_type: string;
+        };
+        Returns: boolean;
+      };
+      confirm_match_result: {
+        Args: {
+          p_match_id: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
   };
 }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
+import type { Json } from '../types/database';
 
 const VAPID_PUBLIC_KEY: string | undefined = import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim() || undefined;
 
@@ -106,7 +107,7 @@ export function usePushNotifications() {
       });
 
       const { error: dbError } = await supabase.from('push_subscriptions').upsert(
-        { player_id: player.id, subscription: sub.toJSON() },
+        { player_id: player.id, subscription: sub.toJSON() as unknown as Json },
         { onConflict: 'player_id,endpoint' }
       );
       if (dbError) {

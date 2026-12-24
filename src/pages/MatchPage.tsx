@@ -325,12 +325,24 @@ export default function MatchPage() {
   };
 
   const sendScore = async (p1Score: number, p2Score: number) => {
-    await callFn('update-match-score', {
-      match_id: match.id,
-      my_score: isPlayer1 ? p1Score : p2Score,
-      opponent_score: isPlayer1 ? p2Score : p1Score,
-    });
-    qc.invalidateQueries({ queryKey: ['match', id] });
+    const queryKey = ['match', id];
+    await qc.cancelQueries({ queryKey });
+    const previousMatch = qc.getQueryData<Match | null>(queryKey);
+    qc.setQueryData<Match | null>(queryKey, (current) => (
+      current ? { ...current, player1_score: p1Score, player2_score: p2Score } : current
+    ));
+    try {
+      await callFn('update-match-score', {
+        match_id: match.id,
+        my_score: isPlayer1 ? p1Score : p2Score,
+        opponent_score: isPlayer1 ? p2Score : p1Score,
+      });
+    } catch (err) {
+      qc.setQueryData<Match | null>(queryKey, previousMatch);
+      throw err;
+    } finally {
+      qc.invalidateQueries({ queryKey });
+    }
   };
 
   const handleAddPoint = async (winnerId: string) => {

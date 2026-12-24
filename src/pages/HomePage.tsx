@@ -16,6 +16,7 @@ import { Skeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
 import { InlineQueryError } from '../components/InlineQueryError';
 import { OnboardingTour } from '../components/OnboardingTour';
+import { PlayerStatusStrip } from '../components/PlayerStatusStrip';
 import type { ActivityFeedItem, Match, Notification, Challenge } from '../types/database';
 import { formatDistanceToNow } from '../utils/time';
 
@@ -534,6 +535,8 @@ export default function HomePage() {
           </div>
         </GlassCard>
       </motion.div>
+
+      <PlayerStatusStrip playerId={player.id} lockInRight={myRanking.player.lock_in_right} />
 
       {/* Everything else is reference, not a next step, so it is folded away
           by default. Native <details> gives keyboard and screen-reader
