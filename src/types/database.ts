@@ -90,7 +90,8 @@ export interface Database {
           discipline: '8 Ball' | '9 Ball' | '10 Ball';
           race_length: number;
           status: 'pending' | 'accepted' | 'scheduled' | 'in_progress' | 'submitted' | 'confirmed' | 'disputed' | 'resolved' | 'declined' | 'expired' | 'forfeited' | 'cancelled';
-          venue: 'Eagles 4040' | 'Valley Hub' | null;
+          // Venues live in league_settings.venues; static CHECK was dropped in 20261224090000.
+          venue: string | null;
           scheduled_at: string | null;
           match_deadline: string | null;
           // Set when status is 'cancelled'. Only 'wash' and 'overdue' are
@@ -101,6 +102,8 @@ export interface Database {
           // While it is live its challenger cannot be challenged from behind.
           // Added 20260822160000.
           locked_in: boolean;
+          challenger_rank_at_creation?: number | null;
+          challenged_rank_at_creation?: number | null;
           expires_at: string;
           response_message: string | null;
           created_at: string;
@@ -137,6 +140,8 @@ export interface Database {
           player2_confirmed: boolean;
           player1_payment_method: 'cash_envelope' | 'paypal' | 'cash_app' | 'venmo' | null;
           player2_payment_method: 'cash_envelope' | 'paypal' | 'cash_app' | 'venmo' | null;
+          player1_rank_at_match?: number | null;
+          player2_rank_at_match?: number | null;
           scheduled_at: string;
           started_at: string | null;
           completed_at: string | null;

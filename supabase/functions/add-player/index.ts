@@ -125,10 +125,50 @@ type InviteResult = {
   alreadyExisted: boolean;
 };
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://toc.monster',
+  'https://www.toc.monster',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+
+function parseOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+// Never trust the raw Origin header for invite links: an unvalidated origin
+// lets a caller point Supabase's invite redirect at an arbitrary domain.
+function resolveInviteRedirectTo(req: Request): string {
+  const allowed = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
+  const siteOrigin = parseOrigin(Deno.env.get('SITE_URL'));
+  if (siteOrigin) allowed.add(siteOrigin);
+
+  const extra = (Deno.env.get('ALLOWED_REDIRECT_ORIGINS') ?? '')
+    .split(',')
+    .map((entry) => parseOrigin(entry))
+    .filter((o): o is string => o !== null);
+  for (const origin of extra) allowed.add(origin);
+
+  const requestOrigin = parseOrigin(req.headers.get('origin'));
+  const chosenOrigin = (requestOrigin && allowed.has(requestOrigin))
+    ? requestOrigin
+    : (siteOrigin ?? 'https://toc.monster');
+
+  return `${chosenOrigin}/auth/callback`;
+}
+
 // Sends a Supabase invite for `email`. If the auth user already exists,
 // falls back to looking them up and treating it as a link-only path.
-// Caller is responsible for linking players.profile_id and ensuring the
-// player isn't already claimed by someone else.
+// Caller must validate existing claims/links BEFORE calling this function.
 async function sendInviteOrLookupExisting(
   supabase: any,
   email: string,
@@ -249,33 +289,65 @@ serve(async (req) => {
 
     if (existingError || !existingPlayer) return json({ error: 'Player not found.' }, 404);
 
-    let invite: InviteResult;
+    // Validate existing links/claims BEFORE calling inviteUserByEmail so a
+    // conflict never creates an orphan auth user or sends a bogus invite email.
+    let existingAuthUser: { id: string; email: string } | null;
     try {
-      const origin = req.headers.get('origin') ?? Deno.env.get('SITE_URL') ?? '';
-      const redirectTo = origin ? `${origin.replace(/\/$/, '')}/auth/callback` : undefined;
-      invite = await sendInviteOrLookupExisting(supabase, email, redirectTo);
+      existingAuthUser = await findAuthUserByEmail(supabase, email);
     } catch (error) {
-      console.error('[add-player invite-existing]', error);
-      return json({ error: error instanceof Error ? error.message : 'Could not send invite.' }, 500);
+      console.error('[add-player invite-existing lookup]', error);
+      return json({ error: error instanceof Error ? error.message : 'Could not look up account.' }, 500);
     }
 
-    if (existingPlayer.profile_id && existingPlayer.profile_id !== invite.authUserId) {
+    if (existingPlayer.profile_id && existingPlayer.profile_id !== existingAuthUser?.id) {
       return json({
         error: 'This player is already linked to a different account.',
       }, 409);
     }
 
-    // Ensure no other player is already claimed by this auth user.
-    const { data: otherClaim } = await supabase
-      .from('players')
-      .select('id, full_name')
-      .eq('profile_id', invite.authUserId)
-      .neq('id', existingPlayer.id)
-      .maybeSingle();
-    if (otherClaim) {
-      return json({
-        error: `That email is already linked to player "${otherClaim.full_name}".`,
-      }, 409);
+    if (existingAuthUser) {
+      const { data: otherClaim } = await supabase
+        .from('players')
+        .select('id, full_name')
+        .eq('profile_id', existingAuthUser.id)
+        .neq('id', existingPlayer.id)
+        .maybeSingle();
+      if (otherClaim) {
+        return json({
+          error: `That email is already linked to player "${otherClaim.full_name}".`,
+        }, 409);
+      }
+    }
+
+    let invite: InviteResult;
+    if (existingAuthUser) {
+      invite = { authUserId: existingAuthUser.id, inviteSent: false, alreadyExisted: true };
+    } else {
+      try {
+        const redirectTo = resolveInviteRedirectTo(req);
+        invite = await sendInviteOrLookupExisting(supabase, email, redirectTo);
+      } catch (error) {
+        console.error('[add-player invite-existing]', error);
+        return json({ error: error instanceof Error ? error.message : 'Could not send invite.' }, 500);
+      }
+
+      // Re-verify after invite in case an account was created concurrently.
+      if (existingPlayer.profile_id && existingPlayer.profile_id !== invite.authUserId) {
+        return json({
+          error: 'This player is already linked to a different account.',
+        }, 409);
+      }
+      const { data: otherClaim } = await supabase
+        .from('players')
+        .select('id, full_name')
+        .eq('profile_id', invite.authUserId)
+        .neq('id', existingPlayer.id)
+        .maybeSingle();
+      if (otherClaim) {
+        return json({
+          error: `That email is already linked to player "${otherClaim.full_name}".`,
+        }, 409);
+      }
     }
 
     if (!existingPlayer.profile_id) {
@@ -366,6 +438,30 @@ serve(async (req) => {
     }, 409);
   }
 
+  // Validate existing account/claim conflicts BEFORE creating the player or
+  // calling inviteUserByEmail.
+  let existingAuthUser: { id: string; email: string } | null = null;
+  if (email) {
+    try {
+      existingAuthUser = await findAuthUserByEmail(supabase, email);
+    } catch (error) {
+      console.error('[add-player create-lookup]', error);
+      return json({ error: error instanceof Error ? error.message : 'Could not look up account.' }, 500);
+    }
+    if (existingAuthUser) {
+      const { data: otherClaim } = await supabase
+        .from('players')
+        .select('id, full_name')
+        .eq('profile_id', existingAuthUser.id)
+        .maybeSingle();
+      if (otherClaim) {
+        return json({
+          error: `That email is already linked to player "${otherClaim.full_name}".`,
+        }, 409);
+      }
+    }
+  }
+
   let createdPlayer: any = null;
 
   try {
@@ -433,9 +529,12 @@ serve(async (req) => {
 
     let invite: InviteResult | null = null;
     if (email) {
-      const origin = req.headers.get('origin') ?? Deno.env.get('SITE_URL') ?? '';
-      const redirectTo = origin ? `${origin.replace(/\/$/, '')}/auth/callback` : undefined;
-      invite = await sendInviteOrLookupExisting(supabase, email, redirectTo);
+      if (existingAuthUser) {
+        invite = { authUserId: existingAuthUser.id, inviteSent: false, alreadyExisted: true };
+      } else {
+        const redirectTo = resolveInviteRedirectTo(req);
+        invite = await sendInviteOrLookupExisting(supabase, email, redirectTo);
+      }
 
       // Make sure the invited account isn't already claimed by another player.
       const { data: otherClaim } = await supabase
@@ -453,6 +552,18 @@ serve(async (req) => {
         .update({ profile_id: invite.authUserId })
         .eq('id', player.id);
       if (linkError) throw new Error(`Could not link new player to invited account: ${linkError.message}`);
+
+      // Keep create_and_invite consistent with invite_existing: record the
+      // invited address in player_roster_emails too.
+      const { error: rosterError } = await supabase
+        .from('player_roster_emails')
+        .upsert({
+          player_id: player.id,
+          email,
+          added_by: actorProfile.id,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'player_id' });
+      if (rosterError) console.error(`[add-player] roster email upsert failed for ${player.id}: ${rosterError.message}`);
     }
 
     await supabase.from('audit_events').insert({

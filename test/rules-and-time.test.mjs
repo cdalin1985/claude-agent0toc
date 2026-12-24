@@ -180,10 +180,11 @@ test('the weekly limit counts filtered rows and surfaces a failed count', () => 
   assert.doesNotMatch(createChallenge, /count: 'exact', head: true \}\)\.eq\('challenger_id', challenger\.id\)\.gte\('created_at', sevenDaysAgo\)/);
 });
 
-test('respond-to-challenge records why a challenge was cancelled', () => {
-  // A wash of a still-pending challenge is a withdrawal: there was never a time
-  // to fail to agree on.
-  assert.match(respondToChallenge, /const cancelReason = challenge\.status === 'pending' \? 'withdrawn' : 'wash';/);
+test('respond-to-challenge records why a challenge was cancelled and blocks pending wash', () => {
+  // Pending challenges cannot be washed (closing the loophole that let a
+  // challenged player dodge Declining = Forfeit). Wash only applies once
+  // accepted/scheduled; cancel withdraws pending challenges and clears expired ones.
+  assert.match(respondToChallenge, /if \(challenge\.status === 'pending'\) \{\s*\n\s*return new Response\(JSON\.stringify\(\{ error: 'A pending challenge cannot be washed/);
   assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: cancelReason \}\)/);
   assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: 'withdrawn' \}\)/);
 });
@@ -191,7 +192,7 @@ test('respond-to-challenge records why a challenge was cancelled', () => {
 test('the wash and withdraw writes are guarded by their prior status AND act on the rowcount', () => {
   // A prior-status filter that nobody inspects is decoration: the handler would
   // still announce a wash it did not perform.
-  assert.match(respondToChallenge, /\.in\('status', \['pending', 'accepted', 'scheduled'\]\)\s*\n\s*\.select\('id'\);/);
+  assert.match(respondToChallenge, /\.in\('status', \['accepted', 'scheduled'\]\)\s*\n\s*\.select\('id'\);/);
   assert.match(respondToChallenge, /if \(!washed\?\.length\) \{/);
   assert.match(respondToChallenge, /\.eq\('status', 'pending'\)\s*\n\s*\.select\('id'\);/);
   assert.match(respondToChallenge, /if \(!withdrawn\?\.length\) \{/);
@@ -218,9 +219,11 @@ test('the wash guard returns a conflict status rather than a bare 200', () => {
   assert.doesNotMatch(washBranch[0], /JSON\.stringify\(\{ error[^}]*\}\), \{ headers:/);
 });
 
-test('an admin cancelling a challenge does not charge the challenger for it', () => {
-  assert.match(adminPage, /\.update\(\{ status: 'cancelled', cancel_reason: 'wash' \}\)/);
+test('an admin cancelling a challenge routes through service-role edge function and does not charge the challenger', () => {
+  assert.match(adminPage, /action: 'admin_cancel'/);
   assert.match(adminPage, /Could not cancel that challenge/);
+  assert.match(respondToChallenge, /if \(action === 'admin_cancel'\) \{/);
+  assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: 'wash' \}\)/);
 });
 
 test('an admin action error is cleared when a different action is opened', () => {
@@ -233,9 +236,11 @@ test('an admin action error is cleared when a different action is opened', () =>
 
 test('a failed forfeit is reported rather than closing the panel as if it worked', () => {
   // A forfeit moves ladder positions; silently failing is a standings problem.
+  // resolve-dispute now marks the challenge forfeited under service role.
   assert.match(adminPage, /Could not record that forfeit\. Nothing was changed\./);
-  assert.match(adminPage, /The result was recorded but the challenge did not close/);
+  assert.match(adminPage, /is_forfeit: true/);
   assert.match(adminPage, /Connection problem — the forfeit was not recorded/);
+  assert.match(resolveDispute, /status: markAsForfeit \? 'forfeited' : 'resolved'/);
 });
 
 test('a failed league-settings save is reported rather than showing Saved', () => {
@@ -263,9 +268,9 @@ test('the in-app rulebook matches the shipped cooldown and play-window behaviour
   assert.doesNotMatch(rulesPage, /you climbed, or you got passed/);
 });
 
-test('washing a challenge tells the other player', () => {
+test('washing a challenge tells the other player with aligned challenge_cancelled type', () => {
   assert.match(respondToChallenge, /const otherPlayerId = isChallenger \? challenge\.challenged_id : challenge\.challenger_id;/);
-  assert.match(respondToChallenge, /type: 'challenge_expired',/);
+  assert.match(respondToChallenge, /type: 'challenge_cancelled',/);
   assert.match(respondToChallenge, /await sendPush\(supabase, otherPlayerId,/);
 });
 

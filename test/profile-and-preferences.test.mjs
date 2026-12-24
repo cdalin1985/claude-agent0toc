@@ -28,9 +28,10 @@ test('preferences are enforced by a trigger, not by each send site remembering',
 test('push and the in-app trigger ask the same question', () => {
   // Otherwise a muted category could be silent in the app and still buzz a phone.
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.player_accepts_notification\(p_player_id UUID, p_type TEXT\)/i);
-  for (const [name, source] of Object.entries({ sharedPush, createChallenge, submitResult })) {
-    assert.match(source, /player_accepts_notification/, `${name} does not consult the shared preference check`);
-    assert.match(source, /push_enabled/, `${name} does not honour the master push switch`);
+  assert.match(sharedPush, /player_accepts_notification/, 'sharedPush does not consult the shared preference check');
+  assert.match(sharedPush, /push_enabled/, 'sharedPush does not honour the master push switch');
+  for (const [name, source] of Object.entries({ createChallenge, submitResult })) {
+    assert.match(source, /import \{ sendPush \} from '\.\.\/_shared\/sendPush\.ts';/, `${name} must import shared sendPush instead of duplicating it`);
   }
 });
 
