@@ -79,3 +79,20 @@ test('usePushNotifications checks database errors instead of silently ignoring t
   assert.match(src, /error:\s*dbError/, 'usePushNotifications must inspect Supabase upsert/delete errors');
   assert.match(src, /'Notification' in window/, 'usePushNotifications must check Notification availability');
 });
+
+test('8 Ball, 9 Ball, and 10 Ball use official PoolBall icons (yellow-stripe 9, blue-stripe 10)', () => {
+  const poolBall = read('src/components/PoolBall.tsx');
+  assert.match(poolBall, /9:\s*\{\s*color:\s*'#F5D800',\s*stripe:\s*true\s*\}/);
+  assert.match(poolBall, /10:\s*\{\s*color:\s*'#003DA5',\s*stripe:\s*true\s*\}/);
+
+  const challenge = read('src/pages/ChallengePage.tsx');
+  assert.match(challenge, /value:\s*'9 Ball',\s*ball:\s*9/);
+  assert.match(challenge, /value:\s*'10 Ball',\s*ball:\s*10/);
+  assert.match(challenge, /<PoolBall position=\{d\.ball\}/);
+  assert.doesNotMatch(challenge, /🔵|🟡/);
+
+  const player = read('src/pages/PlayerPage.tsx');
+  assert.match(player, /'9 Ball':\s*9,\s*'10 Ball':\s*10/);
+  assert.match(player, /<PoolBall position=\{DISC_BALL\[d\]\}/);
+  assert.doesNotMatch(player, /🔵|🟡/);
+});

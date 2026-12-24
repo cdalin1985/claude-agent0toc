@@ -10,6 +10,7 @@ import { InlineQueryError } from '../components/InlineQueryError';
 import { useLeagueSettings, venuesFrom } from '../hooks/useLeagueSettings';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
 import { Avatar } from '../components/Avatar';
+import { PoolBall } from '../components/PoolBall';
 import { GlassCard } from '../components/GlassCard';
 import { InactivePlayerBanner } from '../components/InactivePlayerBanner';
 import { Button } from '../components/Button';
@@ -22,7 +23,7 @@ import type { Match, PlayerDisciplineStats, PlayerVenueStats, PlayerPreferences 
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
 const DISCIPLINES: Discipline[] = ['8 Ball', '9 Ball', '10 Ball'];
-const DISC_EMOJI: Record<Discipline, string> = { '8 Ball': '🎱', '9 Ball': '🔵', '10 Ball': '🟡' };
+const DISC_BALL: Record<Discipline, number> = { '8 Ball': 8, '9 Ball': 9, '10 Ball': 10 };
 type HistoryFilter = 'All' | 'Wins' | 'Losses' | '8 Ball' | '9 Ball' | '10 Ball';
 
 function canChallenge(myPos: number, theirPos: number, isFirstChallenge: boolean): boolean {
@@ -366,11 +367,12 @@ export default function PlayerPage() {
                 key={d}
                 onClick={() => setDiscTab(d)}
                 className={[
-                  'flex-1 py-2 rounded-lg text-xs font-[Barlow] font-medium transition-all duration-200 flex items-center justify-center gap-1',
+                  'flex-1 py-2 rounded-lg text-xs font-[Barlow] font-medium transition-all duration-200 flex items-center justify-center gap-1.5',
                   discTab === d ? 'bg-[#C62828] text-white' : 'text-[#9CA3AF]',
                 ].join(' ')}
               >
-                {DISC_EMOJI[d]} {d}
+                <PoolBall position={DISC_BALL[d]} size={18} className="shrink-0" decorative />
+                <span>{d}</span>
               </button>
             ))}
           </div>

@@ -16,10 +16,10 @@ import { QueryError } from '../components/QueryError';
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
 
-const DISCIPLINES: { value: Discipline; emoji: string; desc: string }[] = [
-  { value: '8 Ball', emoji: '🎱', desc: 'Classic — BCA rules, pocket the 8 last' },
-  { value: '9 Ball', emoji: '🔵', desc: 'Fast-paced — modified BCA, call the 9' },
-  { value: '10 Ball', emoji: '🟡', desc: 'Strategic — call shot, 10 in the middle' },
+const DISCIPLINES: { value: Discipline; ball: number; desc: string }[] = [
+  { value: '8 Ball', ball: 8, desc: 'Classic — BCA rules, pocket the 8 last' },
+  { value: '9 Ball', ball: 9, desc: 'Fast-paced — modified BCA, call the 9' },
+  { value: '10 Ball', ball: 10, desc: 'Strategic — call shot, 10 in the middle' },
 ];
 
 export default function ChallengePage() {
@@ -204,7 +204,7 @@ export default function ChallengePage() {
               className="p-3 flex items-center gap-3"
               glow={discipline === d.value}
             >
-              <span className="text-3xl">{d.emoji}</span>
+              <PoolBall position={d.ball} size={36} className="shrink-0" decorative />
               <div className="flex-1">
                 <div className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">{d.value}</div>
                 <div className="text-[#9CA3AF] text-xs font-[Barlow]">{d.desc}</div>

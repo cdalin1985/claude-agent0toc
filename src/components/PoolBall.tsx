@@ -28,13 +28,18 @@ interface PoolBallProps {
   position: number;
   size?: number;
   className?: string;
+  decorative?: boolean;
 }
 
-export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, className = '' }) => {
+export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, className = '', decorative = false }) => {
   const uid = useId().replace(/:/g, '');
   const { color, stripe } = getBallConfig(position);
   const num = position;
-  const fontSize = size < 36 ? size * 0.35 : size * 0.3;
+  const fontSize = size < 28 && num >= 10
+    ? size * 0.27
+    : size < 36
+    ? size * 0.35
+    : size * 0.3;
   const circleR = size * 0.22;
   const sphereId = `sphere-${uid}`;
   const glossId = `gloss-${uid}`;
@@ -46,7 +51,8 @@ export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, classNa
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       className={className}
-      aria-label={`Pool ball ${num}`}
+      aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : `Pool ball ${num}`}
     >
       <defs>
         {/* 3D sphere gradient — light from top-left */}
