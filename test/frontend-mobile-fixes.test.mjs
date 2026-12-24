@@ -96,3 +96,10 @@ test('8 Ball, 9 Ball, and 10 Ball use official PoolBall icons (yellow-stripe 9, 
   assert.match(player, /<PoolBall position=\{DISC_BALL\[d\]\}/);
   assert.doesNotMatch(player, /🔵|🟡/);
 });
+
+test('SideMenu stacks above BottomNav and clears iOS safe-area-inset-bottom', () => {
+  const src = read('src/components/SideMenu.tsx');
+  assert.match(src, /z-\[65\]/, 'SideMenu backdrop must sit above fixed BottomNav/TopHeader (z-50)');
+  assert.match(src, /z-\[70\]/, 'SideMenu drawer must sit above fixed BottomNav/TopHeader (z-50)');
+  assert.match(src, /safe-area-inset-bottom/, 'SideMenu must reserve bottom safe-area clearance so Settings/Sign Out stay fully visible');
+});
