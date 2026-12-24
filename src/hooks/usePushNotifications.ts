@@ -16,25 +16,39 @@ export function usePushNotifications() {
   // Read once on first render: these browser capabilities do not change while
   // the page is open, so there is no reason to set them from an effect.
   const [supported] = useState(
-    () => 'serviceWorker' in navigator && 'PushManager' in window && !!VAPID_PUBLIC_KEY,
+    () =>
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window &&
+      !!VAPID_PUBLIC_KEY,
   );
   const [subscribed, setSubscribed] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>(
     () => ('Notification' in window ? Notification.permission : 'default'),
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!supported || !player) return;
-    navigator.serviceWorker.ready.then(async (reg) => {
-      const existing = await reg.pushManager.getSubscription();
-      setSubscribed(!!existing);
-    });
+    let active = true;
+    navigator.serviceWorker.ready
+      .then(async (reg) => {
+        const existing = await reg.pushManager.getSubscription();
+        if (active) setSubscribed(!!existing);
+      })
+      .catch(() => {
+        /* ignore unsupported SW ready rejection */
+      });
+    return () => {
+      active = false;
+    };
   }, [supported, player]);
 
   const subscribe = async () => {
     if (!player || !supported || !VAPID_PUBLIC_KEY) return;
     setLoading(true);
+    setError('');
     try {
       const perm = await Notification.requestPermission();
       setPermission(perm);
@@ -46,11 +60,18 @@ export function usePushNotifications() {
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       });
 
-      await supabase.from('push_subscriptions').upsert(
+      const { error: dbError } = await supabase.from('push_subscriptions').upsert(
         { player_id: player.id, subscription: sub.toJSON() },
         { onConflict: 'player_id' }
       );
+      if (dbError) {
+        await sub.unsubscribe().catch(() => {});
+        setError('Could not save your push subscription. Please try again.');
+        return;
+      }
       setSubscribed(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not enable push notifications.');
     } finally {
       setLoading(false);
     }
@@ -59,16 +80,23 @@ export function usePushNotifications() {
   const unsubscribe = async () => {
     if (!player) return;
     setLoading(true);
+    setError('');
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (sub) await sub.unsubscribe();
-      await supabase.from('push_subscriptions').delete().eq('player_id', player.id);
+      const { error: dbError } = await supabase.from('push_subscriptions').delete().eq('player_id', player.id);
+      if (dbError) {
+        setError('Turned off on this device, but could not clear server record. Try again.');
+        return;
+      }
       setSubscribed(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not turn off push notifications.');
     } finally {
       setLoading(false);
     }
   };
 
-  return { supported, subscribed, permission, loading, subscribe, unsubscribe };
+  return { supported, subscribed, permission, loading, error, subscribe, unsubscribe };
 }

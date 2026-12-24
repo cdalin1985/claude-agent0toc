@@ -18,6 +18,7 @@ export function TopHeader({ onMenuToggle, isMenuOpen }: TopHeaderProps) {
       style={{
         backgroundColor: 'var(--color-bg-surface)',
         borderColor: 'var(--color-border-default)',
+        paddingTop: 'env(safe-area-inset-top)',
       }}
       initial={{ y: -64 }}
       animate={{ y: 0 }}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 // Pool ball colors by rank position (1-indexed, cycles every 15)
 const BALL_COLORS: Record<number, { color: string; stripe: boolean }> = {
@@ -31,14 +31,14 @@ interface PoolBallProps {
 }
 
 export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, className = '' }) => {
+  const uid = useId().replace(/:/g, '');
   const { color, stripe } = getBallConfig(position);
   const num = position;
   const fontSize = size < 36 ? size * 0.35 : size * 0.3;
   const circleR = size * 0.22;
-  // Text color: white for dark balls, dark for yellow/orange
-  const isDark = ['#003DA5','#5B0E91','#006341','#7B0323','#1A1A1A','#CC0000'].includes(color);
-  const numColor = isDark ? '#FFFFFF' : '#1A1A1A';
-  const bgNumColor = stripe ? '#1A1A1A' : numColor;
+  const sphereId = `sphere-${uid}`;
+  const glossId = `gloss-${uid}`;
+  const clipId = `clip-${uid}`;
 
   return (
     <svg
@@ -50,17 +50,17 @@ export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, classNa
     >
       <defs>
         {/* 3D sphere gradient — light from top-left */}
-        <radialGradient id={`sphere-${num}-${size}`} cx="35%" cy="30%" r="65%">
+        <radialGradient id={sphereId} cx="35%" cy="30%" r="65%">
           <stop offset="0%" stopColor="rgba(255,255,255,0.45)" />
           <stop offset="40%" stopColor="rgba(255,255,255,0.05)" />
           <stop offset="100%" stopColor="rgba(0,0,0,0.35)" />
         </radialGradient>
         {/* Gloss streak */}
-        <radialGradient id={`gloss-${num}-${size}`} cx="38%" cy="25%" r="30%">
+        <radialGradient id={glossId} cx="38%" cy="25%" r="30%">
           <stop offset="0%" stopColor="rgba(255,255,255,0.6)" />
           <stop offset="100%" stopColor="rgba(255,255,255,0)" />
         </radialGradient>
-        <clipPath id={`clip-${num}-${size}`}>
+        <clipPath id={clipId}>
           <circle cx={size/2} cy={size/2} r={size/2 - 1} />
         </clipPath>
       </defs>
@@ -76,21 +76,21 @@ export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, classNa
         <rect
           x={0} y={size * 0.3} width={size} height={size * 0.4}
           fill={color}
-          clipPath={`url(#clip-${num}-${size})`}
+          clipPath={`url(#${clipId})`}
         />
       )}
 
       {/* White number circle background */}
       <circle cx={size/2} cy={size/2} r={circleR} fill="white" opacity={0.92} />
 
-      {/* Ball number */}
+      {/* Ball number — always dark ink inside the white circle */}
       <text
         x={size/2} y={size/2}
         textAnchor="middle" dominantBaseline="central"
         fontSize={fontSize}
         fontFamily="'Azeret Mono', monospace"
         fontWeight="600"
-        fill={bgNumColor}
+        fill="#1A1A1A"
       >
         {num > 99 ? '…' : num}
       </text>
@@ -98,13 +98,13 @@ export const PoolBall: React.FC<PoolBallProps> = ({ position, size = 48, classNa
       {/* 3D sphere overlay */}
       <circle
         cx={size/2} cy={size/2} r={size/2 - 1}
-        fill={`url(#sphere-${num}-${size})`}
+        fill={`url(#${sphereId})`}
       />
 
       {/* Gloss highlight */}
       <circle
         cx={size/2} cy={size/2} r={size/2 - 1}
-        fill={`url(#gloss-${num}-${size})`}
+        fill={`url(#${glossId})`}
       />
 
       {/* Outer ring */}

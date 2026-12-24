@@ -101,11 +101,12 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
             // Focusable as the trap's fallback landing spot when the menu has
             // no focusable children yet; never in the tab order itself.
             tabIndex={-1}
-            className="fixed left-0 top-0 h-screen border-r z-50 flex flex-col cursor-grab focus:outline-none"
+            className="fixed left-0 top-0 h-[100dvh] border-r z-50 flex flex-col cursor-grab focus:outline-none"
             style={{
               width: 'min(256px, 75vw)',
               backgroundColor: 'var(--color-bg-surface)',
               borderColor: 'var(--color-border-default)',
+              paddingTop: 'env(safe-area-inset-top)',
             }}
             initial={{ x: 'min(-256px, -75vw)' }}
             animate={{ x: 0 }}

@@ -29,6 +29,10 @@ export function useModalDialog(isOpen: boolean, onClose: () => void) {
   const ref = useRef<HTMLElement | null>(null);
   // Where focus was before we took it, so it can be handed back.
   const restoreTo = useRef<Element | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,6 +56,7 @@ export function useModalDialog(isOpen: boolean, onClose: () => void) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
+        const onClose = onCloseRef.current;
         onClose();
         return;
       }
@@ -94,7 +99,7 @@ export function useModalDialog(isOpen: boolean, onClose: () => void) {
         target.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   return ref;
 }

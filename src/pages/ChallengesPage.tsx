@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPin, Calendar } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -14,7 +14,7 @@ import { EmptyState } from '../components/EmptyState';
 import { CoachTip } from '../components/CoachTip';
 import { RankingRowSkeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
-import { formatDateTime } from '../utils/time';
+import { formatDateTime, getLocalDateString } from '../utils/time';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
 import type { Challenge, ChallengeProposal } from '../types/database';
 
@@ -258,7 +258,7 @@ function RespondModal({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
+                min={getLocalDateString()}
                 className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
               />
             </div>
@@ -290,9 +290,9 @@ function RespondModal({
               <li>No match fee is owed.</li>
               <li>An admin can reverse this only if your rankings and stats have not changed yet.</li>
             </ul>
-            <a href="/rules" className="block py-1.5 text-xs font-[Barlow] text-[#EF4444] underline underline-offset-2">
+            <Link to="/rules" className="block py-1.5 text-xs font-[Barlow] text-[#EF4444] underline underline-offset-2">
               Read the league rules
-            </a>
+            </Link>
             <div className="flex gap-2 pt-1">
               <Button variant="ghost" fullWidth size="sm" onClick={() => setShowDeclineConfirm(false)} disabled={loading}>
                 Keep pending
@@ -340,9 +340,11 @@ function RespondModal({
             </Button>
           </div>
         )}
-        <Button variant="ghost" fullWidth size="sm" onClick={handleWash} loading={loading}>
-          We couldn't agree on a time
-        </Button>
+        {negotiating && (
+          <Button variant="ghost" fullWidth size="sm" onClick={handleWash} loading={loading}>
+            We couldn't agree on a time
+          </Button>
+        )}
       </motion.div>
     </motion.div>
   );
@@ -356,6 +358,7 @@ export default function ChallengesPage() {
   const [tab, setTab] = useState<'incoming' | 'outgoing' | 'history'>('incoming');
   const [responding, setResponding] = useState<Challenge | null>(null);
   const [actioningId, setActioningId] = useState<string | null>(null);
+  const [confirmWashId, setConfirmWashId] = useState<string | null>(null);
   const [listError, setListError] = useState('');
 
   const { data: challengesData, isLoading, isError, refetch, isRefetching } = usePlayerChallenges(player?.id);
@@ -572,17 +575,57 @@ export default function ChallengesPage() {
                       )}
                       {(c.status === 'scheduled' || c.status === 'in_progress') && (
                         <>
-                          <Button variant="secondary" size="sm" onClick={() => navigate(`/match/${c.id}`)}>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/match/${c.id}`);
+                            }}
+                          >
                             View Match
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={actioningId === c.id}
-                            onClick={() => runChallengeAction(c.id, 'wash')}
-                          >
-                            Couldn't agree
-                          </Button>
+                          {c.status === 'scheduled' && (
+                            confirmWashId === c.id ? (
+                              <div className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  loading={actioningId === c.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmWashId(null);
+                                    runChallengeAction(c.id, 'wash');
+                                  }}
+                                >
+                                  Confirm wash
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={actioningId === c.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmWashId(null);
+                                  }}
+                                >
+                                  Keep match
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                loading={actioningId === c.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmWashId(c.id);
+                                }}
+                              >
+                                Couldn't agree
+                              </Button>
+                            )
+                          )}
                         </>
                       )}
                     </div>

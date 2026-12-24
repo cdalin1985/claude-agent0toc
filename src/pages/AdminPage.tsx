@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   ChevronLeft, AlertTriangle, Users, DollarSign, Settings, FileText,
   Trophy, UserPlus, Swords, ArrowUp, ArrowDown, Crown, List,
@@ -14,7 +14,7 @@ import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { QueryError } from '../components/QueryError';
 import { InlineQueryError } from '../components/InlineQueryError';
-import { formatDistanceToNow, formatDate } from '../utils/time';
+import { formatDistanceToNow, formatDate, formatTimeUntil } from '../utils/time';
 import type { Match, Player, AuditEvent, LeagueSettings, Challenge } from '../types/database';
 import { fetchTreasurySnapshot, formatCents, ledgerSignFor } from '../lib/treasury';
 
@@ -30,8 +30,7 @@ export default function AdminPage() {
 
   if (!profile) return null;
   if (!['admin', 'super_admin'].includes(profile.role)) {
-    navigate('/', { replace: true });
-    return null;
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -312,51 +311,61 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     if (!noShowId) return;
     setLoading(true);
     setActionError('');
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setLoading(false); setActionError('Session expired — please log in again.'); return; }
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/report-no-show`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ challenge_id: c.id, no_show_player_id: noShowId }),
-    });
-    const json = await res.json().catch(() => ({}));
-    setLoading(false);
-    // res.ok matters as much as json.error: a gateway 401 carries no `error`
-    // key, and testing json.error alone would close the panel as though a rank
-    // swap had happened.
-    if (!res.ok || json.error) {
-      setActionError(json.error ?? 'Could not record that no-show.');
-      return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setActionError('Session expired — please log in again.'); return; }
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/report-no-show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ challenge_id: c.id, no_show_player_id: noShowId }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      // res.ok matters as much as json.error: a gateway 401 carries no `error`
+      // key, and testing json.error alone would close the panel as though a rank
+      // swap had happened.
+      if (!res.ok || json.error) {
+        setActionError(json.error ?? 'Could not record that no-show.');
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
+      qc.invalidateQueries({ queryKey: ['rankings'] });
+      qc.invalidateQueries({ queryKey: ['challenges'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+      resetAction();
+    } catch {
+      setActionError('Connection problem — the no-show was not recorded. Try again.');
+    } finally {
+      setLoading(false);
     }
-    qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
-    qc.invalidateQueries({ queryKey: ['rankings'] });
-    qc.invalidateQueries({ queryKey: ['challenges'] });
-    qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
-    resetAction();
   };
 
   const handleReverseDecline = async (c: ChallengeRow) => {
     setLoading(true);
     setActionError('');
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setLoading(false); setActionError('Session expired — please log in again.'); return; }
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/respond-to-challenge`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ challenge_id: c.id, action: 'reverse_decline' }),
-    });
-    const json = await res.json().catch(() => ({}));
-    setLoading(false);
-    if (!res.ok || json.error) {
-      setActionError(json.error ?? 'Could not reverse this decline.');
-      return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setActionError('Session expired — please log in again.'); return; }
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/respond-to-challenge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ challenge_id: c.id, action: 'reverse_decline' }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok || json.error) {
+        setActionError(json.error ?? 'Could not reverse this decline.');
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
+      qc.invalidateQueries({ queryKey: ['admin-active-forfeiture-events'] });
+      qc.invalidateQueries({ queryKey: ['rankings'] });
+      qc.invalidateQueries({ queryKey: ['challenges'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+      resetAction();
+    } catch {
+      setActionError('Connection problem — could not reverse this decline. Try again.');
+    } finally {
+      setLoading(false);
     }
-    qc.invalidateQueries({ queryKey: ['admin-active-challenges'] });
-    qc.invalidateQueries({ queryKey: ['admin-active-forfeiture-events'] });
-    qc.invalidateQueries({ queryKey: ['rankings'] });
-    qc.invalidateQueries({ queryKey: ['challenges'] });
-    qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
-    resetAction();
   };
 
   const handleCancel = async (c: ChallengeRow) => {
@@ -456,7 +465,7 @@ function ChallengesTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
             {getName(c.challenger_id)} → {getName(c.challenged_id)}
           </div>
           <div className="text-[#9CA3AF] text-xs font-[Barlow] mb-3">
-            {c.discipline} · Race to {c.race_length} · Expires {formatDistanceToNow(c.expires_at)}
+            {c.discipline} · Race to {c.race_length} · Expires {formatTimeUntil(c.expires_at)}
           </div>
 
           {(() => {
@@ -1113,24 +1122,29 @@ function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
       payload.email = trimmedEmail;
     }
 
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/add-player`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    setAddLoading(false);
-    if (json.error) { setAddError(json.error); return; }
-    setAddBanner(json.message ?? `Added ${newName.trim()} at #${json.ranking_position}.`);
-    setNewName('');
-    setNewFargo('');
-    setNewEmail('');
-    setAdding(false);
-    qc.invalidateQueries({ queryKey: ['admin-players'] });
-    qc.invalidateQueries({ queryKey: ['admin-player-metrics'] });
-    qc.invalidateQueries({ queryKey: ['rankings'] });
-    qc.invalidateQueries({ queryKey: ['audit-events'] });
-    qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+    try {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/add-player`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; message?: string; ranking_position?: number };
+      if (!res.ok || json.error) { setAddError(json.error ?? 'Could not add player.'); return; }
+      setAddBanner(json.message ?? `Added ${newName.trim()} at #${json.ranking_position}.`);
+      setNewName('');
+      setNewFargo('');
+      setNewEmail('');
+      setAdding(false);
+      qc.invalidateQueries({ queryKey: ['admin-players'] });
+      qc.invalidateQueries({ queryKey: ['admin-player-metrics'] });
+      qc.invalidateQueries({ queryKey: ['rankings'] });
+      qc.invalidateQueries({ queryKey: ['audit-events'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+    } catch {
+      setAddError('Connection problem — player was not added. Try again.');
+    } finally {
+      setAddLoading(false);
+    }
   };
 
   const handleInvite = async (player: Player) => {
@@ -1143,26 +1157,31 @@ function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     setInviteLoading(true);
     setInviteError('');
     setInviteBanner('');
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setInviteError('Session expired — please log in again.'); setInviteLoading(false); return; }
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setInviteError('Session expired — please log in again.'); return; }
 
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/add-player`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ player_id: player.id, email: trimmedEmail }),
-    });
-    const json = await res.json().catch(() => ({}));
-    setInviteLoading(false);
-    if (!res.ok || json.error) {
-      setInviteError(json.error ?? 'Could not send invite.');
-      return;
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/add-player`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ player_id: player.id, email: trimmedEmail }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; message?: string };
+      if (!res.ok || json.error) {
+        setInviteError(json.error ?? 'Could not send invite.');
+        return;
+      }
+      setInviteBanner(json.message ?? `Invite sent to ${trimmedEmail}.`);
+      setInvitingId(null);
+      setInviteEmail('');
+      qc.invalidateQueries({ queryKey: ['admin-players'] });
+      qc.invalidateQueries({ queryKey: ['audit-events'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+    } catch {
+      setInviteError('Connection problem — invite was not sent. Try again.');
+    } finally {
+      setInviteLoading(false);
     }
-    setInviteBanner(json.message ?? `Invite sent to ${trimmedEmail}.`);
-    setInvitingId(null);
-    setInviteEmail('');
-    qc.invalidateQueries({ queryKey: ['admin-players'] });
-    qc.invalidateQueries({ queryKey: ['audit-events'] });
-    qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
   };
 
 
@@ -1385,25 +1404,35 @@ function TreasuryTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
 
   const handleAdd = async () => {
     if (!amount || !desc) return;
-    setLoading(true);
-    setError('');
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setLoading(false); setError('Session expired — please log in again.'); return; }
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-treasury`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ entry_type: entryType, amount_cents: Math.round(parseFloat(amount) * 100), description: desc }),
-    });
-    const json = await res.json().catch(() => ({}));
-    setLoading(false);
-    if (!res.ok || json.error) {
-      setError(json.error ?? 'Could not save treasury entry.');
+    const parsed = parseFloat(amount);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setError('Amount must be greater than $0.00.');
       return;
     }
-    setAmount('');
-    setDesc('');
-    qc.invalidateQueries({ queryKey: ['treasury'] });
-    qc.invalidateQueries({ queryKey: ['audit-events'] });
+    setLoading(true);
+    setError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setError('Session expired — please log in again.'); return; }
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-treasury`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ entry_type: entryType, amount_cents: Math.round(parsed * 100), description: desc }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok || json.error) {
+        setError(json.error ?? 'Could not save treasury entry.');
+        return;
+      }
+      setAmount('');
+      setDesc('');
+      qc.invalidateQueries({ queryKey: ['treasury'] });
+      qc.invalidateQueries({ queryKey: ['audit-events'] });
+    } catch {
+      setError('Connection problem — entry was not saved. Try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -1411,7 +1440,7 @@ function TreasuryTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
       <GlassCard className="p-5 text-center">
         <div className="text-[#9CA3AF] text-sm font-[Barlow] mb-1">Current Balance</div>
         <div className="font-[Azeret_Mono] font-bold text-5xl" style={{ color: balance >= 0 ? '#22C55E' : '#EF4444' }}>
-          {formatCents(Math.abs(balance))}
+          {balance < 0 ? `-${formatCents(Math.abs(balance))}` : formatCents(balance)}
         </div>
         {balance < 0 && <div className="text-[#EF4444] text-xs font-[Barlow] mt-1">In deficit</div>}
         <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-2">
@@ -1486,6 +1515,7 @@ type Rank1Status = {
 function Rank1Tab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const [status, setStatus] = useState<Rank1Status | null>(null);
   const [loading, setLoading] = useState(false);
+  const [confirmEnforce, setConfirmEnforce] = useState(false);
   const qc = useQueryClient();
   const { data: settings } = useLeagueSettings();
   const paused = settings?.rank1_enforcement_paused ?? false;
@@ -1511,15 +1541,28 @@ function Rank1Tab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
 
   const callFn = async (enforce: boolean) => {
     setLoading(true);
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setLoading(false); return; }
+    setConfirmEnforce(false);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setStatus({ error: 'Session expired — please log in again.' });
+        return;
+      }
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/rank1-compliance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ enforce }),
       });
-      setStatus(await res.json());
+      const json = await res.json().catch(() => ({})) as Rank1Status;
+      if (!res.ok && !json.error) {
+        setStatus({ error: 'Could not check Rank #1 status. Please try again.' });
+        return;
+      }
+      setStatus(json);
+      if (enforce && !json.error) {
+        qc.invalidateQueries({ queryKey: ['rankings'] });
+        qc.invalidateQueries({ queryKey: ['audit-events'] });
+      }
     } catch {
       setStatus({ error: 'Network error — please try again.' });
     } finally {
@@ -1534,12 +1577,28 @@ function Rank1Tab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         <p className="text-[#9CA3AF] text-xs font-[Barlow] mb-4">
           The #1 player must play 2 top-5 opponents within 30 days of reaching #1 or be moved to #10.
         </p>
-        <div className="flex gap-2">
-          <Button variant="secondary" fullWidth loading={loading} onClick={() => callFn(false)}>Check Status</Button>
-          {isSuperAdmin && (
-            <Button variant="danger" fullWidth loading={loading} onClick={() => callFn(true)}>Enforce Now</Button>
-          )}
-        </div>
+        {confirmEnforce ? (
+          <div className="p-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/5 space-y-2.5">
+            <p className="text-xs font-[Barlow] text-[#E8E2D6]">
+              If #1 is out of compliance, this immediately moves them down to #10. Continue?
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" fullWidth disabled={loading} onClick={() => setConfirmEnforce(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" size="sm" fullWidth loading={loading} onClick={() => callFn(true)}>
+                Confirm Enforce
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <Button variant="secondary" fullWidth loading={loading} onClick={() => callFn(false)}>Check Status</Button>
+            {isSuperAdmin && (
+              <Button variant="danger" fullWidth disabled={loading} onClick={() => setConfirmEnforce(true)}>Enforce Now</Button>
+            )}
+          </div>
+        )}
         {settings && (
           <div className="mt-4 pt-4 border-t border-[#333]">
             <p className="text-[#E8E2D6] text-sm font-[Barlow] font-semibold">

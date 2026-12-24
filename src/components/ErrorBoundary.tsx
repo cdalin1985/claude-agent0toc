@@ -38,6 +38,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode; 
               : this.state.error?.message ?? 'Unexpected error'}
           </p>
           <button
+            type="button"
             onClick={() => {
               if (isChunk) {
                 window.location.reload();
@@ -45,7 +46,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode; 
                 this.setState({ hasError: false, error: null });
               }
             }}
-            className="btn-crimson px-6 py-3 text-sm"
+            className="inline-flex items-center justify-center rounded-xl px-6 py-3 min-h-[44px] text-sm font-[Barlow] font-semibold tracking-wider uppercase text-white bg-[#C62828] hover:bg-[#B71C1C] active:scale-95 transition"
           >
             {isChunk ? 'Reload' : 'Try Again'}
           </button>

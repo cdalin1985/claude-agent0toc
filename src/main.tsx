@@ -5,7 +5,6 @@ import './index.css';
 import './theme/themes.css';
 import App from './App';
 import { ThemeProvider } from './theme/ThemeProvider';
-import { clearChunkReloadFlag } from './lib/lazyWithRetry';
 
 initSentry();
 
@@ -43,10 +42,6 @@ if ('serviceWorker' in navigator) {
       window.location.reload();
     });
   });
-
-  // A successful boot means the chunks resolved, so a future chunk failure is
-  // allowed to try its one reload again.
-  clearChunkReloadFlag();
 }
 
 createRoot(document.getElementById('root')!, sentryRootOptions).render(

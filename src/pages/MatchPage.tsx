@@ -235,7 +235,11 @@ export default function MatchPage() {
     // invalidates ['match'] on every matches write, so the score moves as it is
     // entered; this is the backstop, not the mechanism. At 5 seconds it was
     // 720 requests an hour per player watching a single match.
-    refetchInterval: LIVE_MATCH_POLL_MS,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === 'confirmed' || status === 'resolved') return false;
+      return LIVE_MATCH_POLL_MS;
+    },
   });
 
   // Only take over the screen when we have nothing cached — a failed
@@ -640,7 +644,7 @@ export default function MatchPage() {
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-end justify-center p-4"
             style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)' }}
-            onClick={() => setSubmitStep(null)}
+            onClick={() => { if (!submitting) setSubmitStep(null); }}
           >
             <motion.div
               initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
@@ -674,6 +678,7 @@ export default function MatchPage() {
                       return (
                         <button
                           key={p.id}
+                          type="button"
                           disabled={!isValidWinner}
                           onClick={() => {
                             if (isValidWinner) setSubmittedWinner(p.id);
@@ -768,38 +773,47 @@ export default function MatchPage() {
                         ? 'Payment link not configured. Use cash envelope or ask an admin.'
                         : method.helper;
                       return (
-                        <button
+                        <div
                           key={method.id}
-                          disabled={!available}
-                          onClick={() => {
-                            if (available) setPaymentMethod(method.id);
-                          }}
                           className={[
-                            'w-full flex items-center gap-3 p-4 rounded-xl border transition-all text-left',
+                            'w-full rounded-xl border transition-all',
                             selected
                               ? 'border-[#C62828] bg-[#C62828]/10'
                               : 'border-[#333] bg-[#252525]/50',
-                            !available ? 'opacity-55 cursor-not-allowed' : '',
+                            !available ? 'opacity-55' : '',
                           ].join(' ')}
                         >
-                          <Icon size={22} className="text-[#9CA3AF] shrink-0" />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">{method.label}</div>
-                            <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">{helperText}</div>
-                            {link && (
+                          <button
+                            type="button"
+                            disabled={!available}
+                            onClick={() => {
+                              if (available) setPaymentMethod(method.id);
+                            }}
+                            className={[
+                              'w-full flex items-center gap-3 p-4 text-left',
+                              !available ? 'cursor-not-allowed' : '',
+                            ].join(' ')}
+                          >
+                            <Icon size={22} className="text-[#9CA3AF] shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">{method.label}</div>
+                              <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">{helperText}</div>
+                            </div>
+                            {selected && <CheckCircle size={20} className="text-[#EF4444]" />}
+                          </button>
+                          {link && (
+                            <div className="px-4 pb-3 pl-[50px] -mt-2">
                               <a
                                 href={link}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 mt-1.5 text-[10px] uppercase tracking-wider font-[Barlow] text-[#22C55E] underline decoration-dotted"
+                                className="inline-flex items-center gap-1 py-1 text-xs uppercase tracking-wider font-[Barlow] text-[#22C55E] underline decoration-dotted"
                               >
-                                Open {method.label} <ExternalLink size={10} />
+                                Open {method.label} <ExternalLink size={12} />
                               </a>
-                            )}
-                          </div>
-                          {selected && <CheckCircle size={20} className="text-[#EF4444]" />}
-                        </button>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

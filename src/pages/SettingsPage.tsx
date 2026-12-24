@@ -86,7 +86,15 @@ export default function SettingsPage() {
   const navigate  = useNavigate();
   const { profile, player, setPlayer, reset } = useAuthStore();
   const { soundEnabled, setSoundEnabled } = useUIStore();
-  const { supported: pushSupported, subscribed: pushSubscribed, permission: pushPermission, loading: pushLoading, subscribe: pushSubscribe, unsubscribe: pushUnsubscribe } = usePushNotifications();
+  const {
+    supported: pushSupported,
+    subscribed: pushSubscribed,
+    permission: pushPermission,
+    loading: pushLoading,
+    error: pushError,
+    subscribe: pushSubscribe,
+    unsubscribe: pushUnsubscribe,
+  } = usePushNotifications();
   const [testingPush, setTestingPush]     = useState(false);
   const [pushTestResult, setPushTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -718,9 +726,18 @@ export default function SettingsPage() {
                       Match reminders show in the app but won&rsquo;t buzz your phone yet.
                     </div>
                   )}
+                  {pushError && (
+                    <div role="alert" className="text-[#EF4444] text-xs font-[Barlow] mt-1 max-w-[15rem]">
+                      {pushError}
+                    </div>
+                  )}
                 </div>
               </div>
               <button
+                type="button"
+                role="switch"
+                aria-checked={pushSubscribed}
+                aria-label="Push Notifications"
                 onClick={pushSubscribed ? pushUnsubscribe : pushSubscribe}
                 disabled={pushLoading || pushPermission === 'denied'}
                 className={`w-12 h-6 rounded-full transition-colors relative disabled:opacity-40 ${pushSubscribed ? 'bg-[#C62828]' : 'bg-[#333]'}`}

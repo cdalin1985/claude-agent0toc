@@ -25,13 +25,11 @@ function RankCard({
   myPlayerId,
   eligible,
   index,
-  challengeMode,
 }: {
   rp: RankedPlayer;
   myPlayerId: string | null;
   eligible: boolean;
   index: number;
-  challengeMode: boolean;
 }) {
   const navigate = useNavigate();
   const pos       = rp.ranking.position;
@@ -112,8 +110,9 @@ function RankCard({
         </div>
 
         {/* Challenge button */}
-        {(challengeMode || eligible) && eligible && (
+        {eligible && (
           <motion.button
+            type="button"
             whileTap={{ scale: 0.92 }}
             onClick={(e) => { e.stopPropagation(); navigate(`/challenge/${rp.player.id}`); }}
             className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-lg bg-[#C62828]/20 border border-[#C62828]/40 text-[#EF4444] text-xs font-[Barlow] font-semibold hover:bg-[#C62828]/30 transition-colors min-h-[40px]"
@@ -131,10 +130,20 @@ export default function RankingsPage() {
   const { data, isLoading, isError, refetch, isRefetching } = useRankings();
   const rankings = useMemo(() => data ?? [], [data]);
   const { player } = useAuthStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const challengeMode         = searchParams.get('challenge') === '1';
   const [search, setSearch]   = useState('');
   const [tab, setTab]         = useState<'all' | 'near'>('all');
-  const [searchParams]        = useSearchParams();
-  const challengeMode         = searchParams.get('challenge') === '1';
+  const activeTab: 'all' | 'near' = challengeMode ? 'near' : tab;
+
+  const handleSelectTab = (next: 'all' | 'near') => {
+    setTab(next);
+    if (challengeMode && next === 'all') {
+      const updated = new URLSearchParams(searchParams);
+      updated.delete('challenge');
+      setSearchParams(updated, { replace: true });
+    }
+  };
 
   const myRanking = rankings.find((r) => r.player.id === player?.id);
   const myPosition = myRanking?.ranking.position ?? null;
@@ -160,9 +169,9 @@ export default function RankingsPage() {
   const filtered = useMemo(() => {
     let list = rankings;
     if (search) list = list.filter((r) => r.player.full_name.toLowerCase().includes(search.toLowerCase()));
-    if (tab === 'near') list = list.filter(canIChallenge);
+    if (activeTab === 'near') list = list.filter(canIChallenge);
     return list;
-  }, [rankings, search, tab, canIChallenge]);
+  }, [rankings, search, activeTab, canIChallenge]);
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4">
@@ -188,10 +197,15 @@ export default function RankingsPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search players…"
-          className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-[#1A1A1A] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors"
+          className="w-full pl-9 pr-11 py-2.5 rounded-xl bg-[#1A1A1A] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors"
         />
         {search && (
-          <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2">
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setSearch('')}
+            className="absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center"
+          >
             <X size={14} className="text-[#9CA3AF]" />
           </button>
         )}
@@ -203,10 +217,11 @@ export default function RankingsPage() {
           {(['all', 'near'] as const).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              type="button"
+              onClick={() => handleSelectTab(t)}
               className={[
                 'px-4 py-2 rounded-full text-sm font-[Barlow] font-medium transition-all',
-                tab === t
+                activeTab === t
                   ? 'bg-[#C62828] text-white'
                   : 'bg-[#1A1A1A] text-[#9CA3AF] border border-[#333]',
               ].join(' ')}
@@ -236,7 +251,6 @@ export default function RankingsPage() {
                 myPlayerId={player?.id ?? null}
                 eligible={canIChallenge(rp)}
                 index={i}
-                challengeMode={challengeMode}
               />
             ))
         }
