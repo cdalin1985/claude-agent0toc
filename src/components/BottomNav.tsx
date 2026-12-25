@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { House, Medal, Sword, Trophy, Bell } from '@phosphor-icons/react';
+import { House, Medal, Sword, Trophy, Bell, ClockCounterClockwise } from '@phosphor-icons/react';
 
 type PhosphorWeight = 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';
 
@@ -28,9 +28,21 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Alerts',     path: '/notifications', Icon: Bell },
 ];
 
-export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
+// Four read-only tabs for public visitors and read-only guest accounts.
+const PUBLIC_NAV_ITEMS: NavItem[] = [
+  { label: 'Home',     path: '/',         Icon: House },
+  { label: 'Rankings', path: '/rankings', Icon: Medal, also: ['/player/'] },
+  { label: 'Matches',  path: '/matches',  Icon: Trophy, also: ['/match/'] },
+  { label: 'Activity', path: '/activity', Icon: ClockCounterClockwise },
+];
+
+export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = ({
+  unreadCount,
+  isMember = true,
+}) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const items = isMember ? NAV_ITEMS : PUBLIC_NAV_ITEMS;
 
   // Exact match or a segment-bounded prefix ('/' would otherwise prefix every
   // route), plus any extra prefixes the tab declares.
@@ -54,7 +66,7 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
         paddingTop: '6px',
       }}
     >
-      {NAV_ITEMS.map((item) => {
+      {items.map((item) => {
         const active = isActive(item);
         const { Icon } = item;
         // This is why the app carries two icon libraries, and why Phosphor

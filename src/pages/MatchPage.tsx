@@ -23,6 +23,7 @@ import { QueryError } from '../components/QueryError';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { CoachTip } from '../components/CoachTip';
+import { CommentsSection } from '../components/CommentsSection';
 import { formatDateTime } from '../utils/time';
 import { isCalledOff, scoreClaimProblem } from '../lib/matchOutcome';
 import type { Match } from '../types/database';
@@ -648,6 +649,32 @@ export default function MatchPage() {
           )}
         </div>
       )}
+
+      {!amInMatch && (match.status === 'confirmed' || (match.status === 'resolved' && !calledOff)) && match.winner_id && (
+        <GlassCard className="p-4 text-center">
+          <div className="font-[Bebas_Neue] text-2xl text-[#22C55E]">
+            Winner: {match.winner_id === match.player1_id ? p1Name : p2Name}
+          </div>
+          <div className="text-[#9CA3AF] font-[Barlow] text-sm mt-1">
+            Final: {match.player1_score}–{match.player2_score}
+          </div>
+        </GlassCard>
+      )}
+
+      {!amInMatch && calledOff && (
+        <GlassCard className="p-4 text-center">
+          <div className="font-[Barlow] font-semibold text-[#E8E2D6]">Match called off</div>
+          <div className="text-[#9CA3AF] text-sm font-[Barlow] mt-1">
+            It wasn’t played, so it doesn’t count as a win or a loss.
+          </div>
+        </GlassCard>
+      )}
+
+      <CommentsSection
+        targetType="match"
+        targetId={match.id}
+        title="Match Comments"
+      />
 
       {/* Submit result modal — two steps: winner then payment */}
       <AnimatePresence>

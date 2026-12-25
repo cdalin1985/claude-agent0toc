@@ -30,7 +30,7 @@ const REALTIME_COALESCE_MS = 400;
 // Screens that show bottom nav. '/challenge/' (sending one) is listed apart
 // from '/challenges' because startsWith('/challenges') does not match it, and
 // the Challenges tab is meant to stay lit while a challenge is being sent.
-const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges', '/challenge/'];
+const NAV_ROUTES = ['/', '/rankings', '/matches', '/activity', '/notifications', '/settings', '/challenges', '/challenge/'];
 const showsNav = (path: string) =>
   NAV_ROUTES.some((r) => (r === '/' ? path === '/' : path.startsWith(r)));
 
@@ -74,7 +74,7 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const {
-    session, player, identityStatus, isLoading,
+    session, profile, player, identityStatus, isLoading,
     setSession, setProfile, setPlayer, setIdentityStatus, setIsLoading, reset,
   } = useAuthStore();
   const { isOffline, setIsOffline } = useUIStore();
@@ -176,6 +176,8 @@ export const Layout: React.FC = () => {
     setRetrying(false);
   };
 
+  const isGuest = profile?.role === 'guest';
+
   // Route guards. The decision itself lives in routeForIdentity so it can be
   // tested directly; this effect only applies it.
   useEffect(() => {
@@ -184,10 +186,11 @@ export const Layout: React.FC = () => {
       path: location.pathname,
       hasSession: !!session,
       hasPlayer: !!player,
+      isGuest,
       identityStatus,
     });
     if (destination) navigate(destination, { replace: true });
-  }, [session, player, identityStatus, isLoading, location.pathname, navigate]);
+  }, [session, player, isGuest, identityStatus, isLoading, location.pathname, navigate]);
 
   // Realtime subscriptions
   //
@@ -215,8 +218,6 @@ export const Layout: React.FC = () => {
   // covering for this are now backstops rather than the mechanism, and their
   // intervals have been raised to match.
   useEffect(() => {
-    if (!session) return;
-
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -254,6 +255,9 @@ export const Layout: React.FC = () => {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_feed' }, () => {
         invalidate('activity-feed', 'activity-feed-full');
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
+        invalidate('comments');
       })
       .subscribe();
 
@@ -293,13 +297,14 @@ export const Layout: React.FC = () => {
   // Only take over the screen when there is nothing to fall back on. If an
   // earlier read already told us who this is, a later failure changes nothing
   // about their identity — carrying on with what we have beats blocking them.
-  const identityUnavailable = !!session && identityStatus === 'failed' && !player;
+  const identityUnavailable = !!session && identityStatus === 'failed' && !player && !isGuest;
 
-  const showNav = showsNav(location.pathname) && !!session && !!player;
+  const isMember = !!session && !!player && !isGuest;
+  const showNav = showsNav(location.pathname) && (isMember || isGuest || !session);
   // Exact match only: startsWith('/') was true on every route, so the FAB
   // showed everywhere. A trailing slash is tolerated ('/rankings/').
   const fabPath = location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname;
-  const showFAB = showNav && ['/', '/rankings', '/matches'].includes(fabPath);
+  const showFAB = isMember && showNav && ['/', '/rankings', '/matches'].includes(fabPath);
 
   return (
     <div className="relative min-h-screen bg-[var(--toc-theme-bg,#0D0D0D)] overflow-hidden">
@@ -366,7 +371,7 @@ export const Layout: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {showNav && <BottomNav unreadCount={unreadCount} />}
+      {showNav && <BottomNav unreadCount={unreadCount} isMember={isMember} />}
       <AnimatePresence>{showFAB && <FloatingActionButton show={showFAB} />}</AnimatePresence>
     </div>
   );

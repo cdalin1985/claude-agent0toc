@@ -14,6 +14,11 @@ import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
 import type { PlayerPreferences } from '../types/database';
 import { isMissingSchemaObject, onlyExistingColumns } from '../lib/schemaGaps';
+import {
+  GUEST_PRIVACY_NOTICE,
+  validateGuestUsername,
+  isDuplicateUsernameError,
+} from '../lib/guestUsername';
 
 const DISCIPLINES = ['8 Ball', '9 Ball', '10 Ball'] as const;
 
@@ -83,7 +88,12 @@ function ToggleRow({
 
 export default function SettingsPage() {
   const navigate  = useNavigate();
-  const { profile, player, setPlayer, reset } = useAuthStore();
+  const { profile, player, setProfile, setPlayer, reset } = useAuthStore();
+  const [guestUsernameDraft, setGuestUsernameDraft] = useState<string | null>(null);
+  const guestUsername = guestUsernameDraft ?? profile?.username ?? '';
+  const [guestUsernameSaving, setGuestUsernameSaving] = useState(false);
+  const [guestUsernameError, setGuestUsernameError] = useState('');
+  const [guestUsernameSaved, setGuestUsernameSaved] = useState(false);
   const {
     supported: pushSupported,
     subscribed: pushSubscribed,
@@ -383,12 +393,123 @@ export default function SettingsPage() {
     setAvatarSaving(false);
   };
 
+  const handleSaveGuestUsername = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    const problem = validateGuestUsername(guestUsername);
+    if (problem) {
+      setGuestUsernameError(problem);
+      return;
+    }
+    const trimmed = guestUsername.trim();
+    setGuestUsernameSaving(true);
+    setGuestUsernameError('');
+    setGuestUsernameSaved(false);
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ username: trimmed, display_name: trimmed })
+      .eq('id', profile.id)
+      .select('*')
+      .maybeSingle();
+    setGuestUsernameSaving(false);
+    if (error) {
+      setGuestUsernameError(
+        isDuplicateUsernameError(error)
+          ? 'That username is already taken. Try another one.'
+          : failureMessage("Couldn't save your guest username", error.message),
+      );
+      return;
+    }
+    if (data) {
+      setProfile(data);
+      setGuestUsernameDraft(null);
+    }
+    setGuestUsernameSaved(true);
+    setTimeout(() => setGuestUsernameSaved(false), 2500);
+  };
+
   const handleSignOut = async () => {
     setSigningOut(true);
     await supabase.auth.signOut();
     reset();
     navigate('/login', { replace: true });
   };
+
+  if (profile?.role === 'guest') {
+    return (
+      <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">
+        <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-2">Settings</h1>
+
+        <GlassCard className="p-5 space-y-4">
+          <div>
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">Guest Account</h2>
+            <p className="text-[#9CA3AF] text-sm font-[Barlow] mt-1">{profile.email}</p>
+          </div>
+
+          <div
+            role="note"
+            className="p-3 rounded-lg bg-[#1A1A1A] border border-white/10 text-xs font-[Barlow] text-[#D4D4D8] leading-relaxed"
+          >
+            {GUEST_PRIVACY_NOTICE}
+          </div>
+
+          <form onSubmit={handleSaveGuestUsername} className="space-y-3">
+            <div>
+              <label
+                htmlFor="settings-guest-username"
+                className="block text-[#9CA3AF] text-xs font-[Barlow] uppercase tracking-wider mb-1.5"
+              >
+                Public Guest Username
+              </label>
+              <input
+                id="settings-guest-username"
+                type="text"
+                maxLength={24}
+                value={guestUsername}
+                onChange={(e) => {
+                  setGuestUsernameDraft(e.target.value);
+                  setGuestUsernameError('');
+                  setGuestUsernameSaved(false);
+                }}
+                placeholder="e.g. RailBird406"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+              />
+            </div>
+
+            {guestUsernameError && (
+              <p role="alert" className="text-[#EF4444] text-xs font-[Barlow]">
+                {guestUsernameError}
+              </p>
+            )}
+            {guestUsernameSaved && (
+              <p className="text-[#22C55E] text-xs font-[Barlow]">
+                Guest username saved.
+              </p>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              loading={guestUsernameSaving}
+              disabled={!guestUsername.trim()}
+            >
+              Save Username
+            </Button>
+          </form>
+        </GlassCard>
+
+        <Button
+          variant="ghost"
+          fullWidth
+          loading={signingOut}
+          onClick={handleSignOut}
+        >
+          <LogOut size={16} /> Sign Out
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">

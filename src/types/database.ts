@@ -8,12 +8,15 @@ export interface Database {
           id: string;
           email: string;
           display_name: string | null;
-          role: 'player' | 'admin' | 'super_admin';
+          username: string | null;
+          role: 'guest' | 'player' | 'admin' | 'super_admin';
           avatar_url: string | null;
           created_at: string;
           updated_at: string;
         };
-        Insert: Omit<Database['public']['Tables']['profiles']['Row'], 'created_at' | 'updated_at'>;
+        Insert: Omit<Database['public']['Tables']['profiles']['Row'], 'created_at' | 'updated_at' | 'username'> & {
+          username?: string | null;
+        };
         Update: Partial<Database['public']['Tables']['profiles']['Insert']>;
         Relationships: [];
       };
@@ -488,6 +491,43 @@ export interface Database {
         Update: Partial<Database['public']['Tables']['audit_events']['Insert']>;
         Relationships: [];
       };
+      guest_profiles: {
+        Row: {
+          profile_id: string;
+          username: string;
+          email: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      comments: {
+        Row: {
+          id: string;
+          target_type: 'match' | 'activity';
+          target_id: string;
+          author_profile_id: string;
+          author_player_id: string | null;
+          author_name: string;
+          author_role: 'guest' | 'player' | 'admin' | 'super_admin';
+          body: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          target_type: 'match' | 'activity';
+          target_id: string;
+          author_profile_id: string;
+          author_player_id?: string | null;
+          author_name: string;
+          author_role: 'guest' | 'player' | 'admin' | 'super_admin';
+          body: string;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: {
       // players with the profile-detail columns nulled for members who turned
@@ -496,6 +536,12 @@ export interface Database {
       // switch to it without changing a single type.
       players_public: {
         Row: Database['public']['Tables']['players']['Row'];
+        Relationships: [];
+      };
+      comments_with_author: {
+        Row: Database['public']['Tables']['comments']['Row'] & {
+          guest_email: string | null;
+        };
         Relationships: [];
       };
       treasury_ledger_effects: {
@@ -580,6 +626,8 @@ export type TreasuryLedgerEffect = Database['public']['Views']['treasury_ledger_
 export type TreasurySummary = Database['public']['Views']['treasury_summary']['Row'];
 export type LeagueSettings = Database['public']['Tables']['league_settings']['Row'];
 export type AuditEvent = Database['public']['Tables']['audit_events']['Row'];
+export type Comment = Database['public']['Tables']['comments']['Row'];
+export type CommentWithAuthor = Database['public']['Views']['comments_with_author']['Row'];
 
 // Composite types used across the app
 export interface RankedPlayer {

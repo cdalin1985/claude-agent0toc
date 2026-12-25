@@ -26,25 +26,33 @@ export default function MatchesPage() {
   const [disc, setDisc] = useState<DiscFilter>('All');
 
   const { data: matchesData, isLoading, isError, refetch, isRefetching } = useQuery<Match[]>({
-    queryKey: ['matches', player?.id],
+    queryKey: ['matches', player?.id ?? 'league'],
     queryFn: async () => {
-      if (!player) return [];
       // Bounded. This is the one query in the app that grew with a member's
       // whole history rather than with the size of the league, so it was the
       // only one with no ceiling at all -- a member five years in would have
       // been fetching every match they had ever played, on every visit, to
       // render a screen that shows the recent ones. 200 is far more than the
       // page can usefully show and still a bound.
+      if (player) {
+        const { data, error } = await supabase
+          .from('matches')
+          .select('*')
+          .or(`player1_id.eq.${player.id},player2_id.eq.${player.id}`)
+          .order('scheduled_at', { ascending: false })
+          .limit(200);
+        if (error) throw error;
+        return data ?? [];
+      }
+
       const { data, error } = await supabase
         .from('matches')
         .select('*')
-        .or(`player1_id.eq.${player.id},player2_id.eq.${player.id}`)
         .order('scheduled_at', { ascending: false })
-        .limit(200);
+        .limit(60);
       if (error) throw error;
       return data ?? [];
     },
-    enabled: !!player,
   });
   const matches = matchesData ?? [];
 
@@ -70,7 +78,9 @@ export default function MatchesPage() {
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4">
-      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-5">My Matches</h1>
+      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-5">
+        {player ? 'My Matches' : 'League Matches'}
+      </h1>
 
       <div className="flex gap-1 mb-5 bg-[#1A1A1A] rounded-xl p-1">
         {[
@@ -79,6 +89,7 @@ export default function MatchesPage() {
         ].map((t) => (
           <button
             key={t.key}
+            type="button"
             onClick={() => setTab(t.key as 'active' | 'history')}
             className={`flex-1 py-2 rounded-lg text-sm font-[Barlow] font-medium transition-all ${tab === t.key ? 'bg-[#C62828] text-white' : 'text-[#9CA3AF]'}`}
           >
@@ -93,6 +104,7 @@ export default function MatchesPage() {
           {(['All', '8 Ball', '9 Ball', '10 Ball'] as DiscFilter[]).map((d) => (
             <button
               key={d}
+              type="button"
               onClick={() => setDisc(d)}
               className={[
                 'px-3 py-1.5 rounded-full text-xs font-[Barlow] font-medium whitespace-nowrap transition-all shrink-0',
@@ -113,20 +125,72 @@ export default function MatchesPage() {
         <EmptyState
           icon={tab === 'active' ? '🎯' : '📋'}
           title={tab === 'active' ? 'No Active Matches' : 'No Match History'}
-          message={tab === 'active' ? "Accept a challenge to schedule a match." : "Your completed matches will appear here."}
-          action={tab === 'active' ? (
+          message={
+            player
+              ? (tab === 'active' ? 'Accept a challenge to schedule a match.' : 'Your completed matches will appear here.')
+              : (tab === 'active' ? 'No league matches are scheduled right now.' : 'Completed league matches will appear here.')
+          }
+          action={player && tab === 'active' ? (
             <Button variant="primary" onClick={() => navigate('/rankings?challenge=1')}>Find Opponents</Button>
           ) : undefined}
         />
       ) : (
         <div className="space-y-3">
           {list.map((m, i) => {
-            const opponentId   = m.player1_id === player?.id ? m.player2_id : m.player1_id;
+            const calledOff = isCalledOff(m);
+
+            if (!player) {
+              const p1Name = getPlayerName(m.player1_id);
+              const p2Name = getPlayerName(m.player2_id);
+              return (
+                <motion.div
+                  key={m.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: Math.min(i * 0.03, 0.25) }}
+                >
+                  <GlassCard hover className="p-4" onClick={() => navigate(`/match/${m.id}`)}>
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="font-[Barlow] font-semibold text-[#E8E2D6] truncate">
+                            {p1Name} vs {p2Name}
+                          </span>
+                          <Badge variant={calledOff ? 'default' : statusBadge(m.status) as never}>
+                            {calledOff ? 'called off' : m.status.replace('_', ' ')}
+                          </Badge>
+                        </div>
+                        <div className="text-[#9CA3AF] text-xs font-[Barlow]">
+                          {m.discipline} · Race to {m.race_length} · {m.venue}
+                        </div>
+                        <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">
+                          {formatDateTime(m.scheduled_at)}
+                        </div>
+                      </div>
+                      {!calledOff && (m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
+                        <div className="text-right shrink-0">
+                          <div className="font-[Azeret_Mono] font-bold text-2xl text-[#E8E2D6]">
+                            <span style={{ color: m.winner_id === m.player1_id ? '#22C55E' : '#E8E2D6' }}>
+                              {m.player1_score}
+                            </span>
+                            <span className="text-[#9CA3AF] mx-1">–</span>
+                            <span style={{ color: m.winner_id === m.player2_id ? '#22C55E' : '#E8E2D6' }}>
+                              {m.player2_score}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </GlassCard>
+                </motion.div>
+              );
+            }
+
+            const opponentId   = m.player1_id === player.id ? m.player2_id : m.player1_id;
             const opponentName = getPlayerName(opponentId);
-            const myScore      = m.player1_id === player?.id ? m.player1_score : m.player2_score;
-            const theirScore   = m.player1_id === player?.id ? m.player2_score : m.player1_score;
-            const won          = m.winner_id === player?.id;
-            const calledOff    = isCalledOff(m);
+            const myScore      = m.player1_id === player.id ? m.player1_score : m.player2_score;
+            const theirScore   = m.player1_id === player.id ? m.player2_score : m.player1_score;
+            const won          = m.winner_id === player.id;
 
             return (
               <motion.div
