@@ -22,7 +22,9 @@ import { formatDistanceToNow } from '../utils/time';
 
 export default function HomePage() {
   const navigate   = useNavigate();
-  const { player, profile } = useAuthStore();
+  const { session, player, profile } = useAuthStore();
+  const isGuest = profile?.role === 'guest';
+  const isPublicOrGuest = !player && (!session || isGuest);
   const { data: rankingsData, isError: rankingsError, refetch: refetchRankings, isRefetching: rankingsRefetching } = useRankings();
   const rankings = rankingsData ?? [];
   const [welcomeDismissed, setWelcomeDismissed] = useState(
@@ -37,6 +39,21 @@ export default function HomePage() {
   };
 
   const myRanking = rankings.find((r) => r.player.id === player?.id);
+
+  // Recent league matches preview for public visitors and read-only guests
+  const { data: publicMatches = [] } = useQuery<Match[]>({
+    queryKey: ['matches', 'public-preview'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('matches')
+        .select('*')
+        .order('scheduled_at', { ascending: false })
+        .limit(5);
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: isPublicOrGuest,
+  });
 
   // Pending incoming challenges
   const { data: pendingChallenges = [], isError: pendingError, isLoading: pendingLoading, refetch: refetchPending } = useQuery<Challenge[]>({
@@ -127,6 +144,7 @@ export default function HomePage() {
       }
       return [...ids];
     },
+    enabled: !!player,
   });
 
   // #1 compliance
@@ -221,6 +239,178 @@ export default function HomePage() {
     return (
       <div className="min-h-screen px-4 pt-8">
         <QueryError onRetry={() => refetchRankings()} retrying={rankingsRefetching} />
+      </div>
+    );
+  }
+
+  // Public visitors and signed-in guests browse the league read-only here.
+  if (isPublicOrGuest) {
+    const topFive = rankings.slice(0, 5);
+    const nameById = new Map(rankings.map((r) => [r.player.id, r.player.full_name]));
+
+    return (
+      <div className="min-h-screen px-4 pt-6 pb-8 space-y-5">
+        <h1 className="sr-only">Home</h1>
+
+        <GlassCard className="p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="font-[Bebas_Neue] text-3xl tracking-wide text-[#E8E2D6] leading-none">
+                {isGuest
+                  ? `Welcome, ${profile?.username ? `@${profile.username}` : 'Guest'}`
+                  : 'Top of the Capital'}
+              </div>
+              <p className="text-[#9CA3AF] font-[Barlow] text-sm mt-1.5 leading-relaxed">
+                {isGuest
+                  ? 'Read-only guest access — browse the ladder, follow matches, and comment on Matches & Activity.'
+                  : 'Helena Pool League · Browse live rankings, match results, and league activity.'}
+              </p>
+            </div>
+            {isGuest && <Badge variant="default" className="shrink-0">Guest</Badge>}
+          </div>
+
+          {!session && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button variant="primary" size="sm" onClick={() => navigate('/login')}>
+                Sign In / Join as Guest
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/rules')}>
+                League Rules
+              </Button>
+            </div>
+          )}
+        </GlassCard>
+
+        {/* Top 5 ladder snapshot */}
+        <GlassCard className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">
+              Top of the List
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate('/rankings')}
+              className="text-[#EF4444] text-xs font-[Barlow] font-semibold py-1.5 -my-1.5"
+            >
+              View full list →
+            </button>
+          </div>
+          {rankingsData === undefined ? (
+            <div className="space-y-2">
+              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-lg" />)}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {topFive.map((rp) => (
+                <button
+                  key={rp.player.id}
+                  type="button"
+                  onClick={() => navigate(`/player/${rp.player.id}`)}
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-[#1A1A1A]/70 border border-white/5 hover:border-white/15 transition-colors text-left"
+                >
+                  <PoolBall position={rp.ranking.position} size={34} />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-[Barlow] font-semibold text-sm text-[#E8E2D6] truncate">
+                      {rp.player.full_name}
+                    </div>
+                    {rp.stats && (
+                      <div className="text-xs font-[Azeret_Mono] text-[#9CA3AF]">
+                        {rp.stats.wins}W – {rp.stats.losses}L
+                      </div>
+                    )}
+                  </div>
+                  <span className="font-[Azeret_Mono] text-xs text-[#9CA3AF]">
+                    #{rp.ranking.position}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+
+        {/* Recent & live matches */}
+        <GlassCard className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">
+              Recent Matches
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate('/matches')}
+              className="text-[#EF4444] text-xs font-[Barlow] font-semibold py-1.5 -my-1.5"
+            >
+              View all →
+            </button>
+          </div>
+          {publicMatches.length === 0 ? (
+            <p className="text-[#9CA3AF] text-sm font-[Barlow] text-center py-4">
+              No recent matches yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {publicMatches.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => navigate(`/match/${m.id}`)}
+                  className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-[#1A1A1A]/70 border border-white/5 hover:border-white/15 transition-colors text-left"
+                >
+                  <div className="min-w-0">
+                    <div className="font-[Barlow] font-semibold text-sm text-[#E8E2D6] truncate">
+                      {nameById.get(m.player1_id) ?? 'Player 1'} vs {nameById.get(m.player2_id) ?? 'Player 2'}
+                    </div>
+                    <div className="text-xs font-[Barlow] text-[#9CA3AF] mt-0.5">
+                      {m.discipline} · Race to {m.race_length} · {m.venue}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <Badge variant={m.status === 'confirmed' ? 'win' : 'pending'}>
+                      {m.status === 'confirmed' || m.status === 'in_progress'
+                        ? `${m.player1_score}–${m.player2_score}`
+                        : m.status.replace('_', ' ')}
+                    </Badge>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+
+        {/* Recent Activity Feed */}
+        <GlassCard className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">
+              League Journal
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate('/activity')}
+              className="text-[#EF4444] text-xs font-[Barlow] font-semibold py-1.5 -my-1.5"
+            >
+              View all &amp; comment →
+            </button>
+          </div>
+          {feedError ? (
+            <InlineQueryError message="Couldn't load recent activity." onRetry={() => refetchFeed()} />
+          ) : feed.length === 0 ? (
+            <p className="text-[#9CA3AF] text-sm font-[Barlow] text-center py-4">
+              No activity yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {feed.map((item) => (
+                <div key={item.id} className="pb-2.5 border-b border-white/5 last:border-0 last:pb-0">
+                  <div className="text-sm font-[Barlow] text-[#E8E2D6] leading-snug">
+                    {item.headline}
+                  </div>
+                  <div className="text-xs font-[Barlow] text-[#9CA3AF] mt-0.5">
+                    {formatDistanceToNow(item.created_at)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
       </div>
     );
   }

@@ -24,6 +24,19 @@ serve(async (req) => {
     const { player_id } = await req.json();
     if (!player_id) return new Response(JSON.stringify({ error: 'player_id required' }), { status: 400, headers: corsHeaders });
 
+    // Guest accounts are read-only visitors and cannot claim a roster spot.
+    const { data: callerProfile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (callerProfile?.role === 'guest') {
+      return new Response(
+        JSON.stringify({ error: 'Guest accounts are read-only and cannot claim a league profile.' }),
+        { status: 403, headers: corsHeaders },
+      );
+    }
+
     // Check user hasn't already claimed
     const { data: existingPlayer } = await supabase
       .from('players')

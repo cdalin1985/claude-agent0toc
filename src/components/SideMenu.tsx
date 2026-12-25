@@ -10,6 +10,7 @@ import {
   User,
   Gear,
   DoorOpen,
+  SignIn,
   ArrowRight,
   X,
   CurrencyDollar,
@@ -42,7 +43,7 @@ interface MenuItem {
 // resolved per render by resolvePath() below.
 const PROFILE = '#profile';
 
-const menuItems: MenuItem[] = [
+const memberMenuItems: MenuItem[] = [
   { path: '/', label: 'Home', icon: House },
   { path: '/rankings', label: 'Rankings', icon: Trophy },
   { path: '/challenges', label: 'Challenges', icon: Sword },
@@ -54,14 +55,27 @@ const menuItems: MenuItem[] = [
   { path: PROFILE, label: 'Profile', icon: User },
 ];
 
+const browseMenuItems: MenuItem[] = [
+  { path: '/', label: 'Home', icon: House },
+  { path: '/rankings', label: 'Rankings', icon: Trophy },
+  { path: '/matches', label: 'Matches', icon: Flame },
+  { path: '/activity', label: 'League Journal', icon: ClockCounterClockwise },
+  { path: '/rules', label: 'League Rules', icon: BookOpen },
+];
+
 export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { profile, player } = useAuthStore();
+  const { session, profile, player } = useAuthStore();
+  const isGuest = profile?.role === 'guest';
+  const isMember = !!session && !!player && !isGuest;
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
-  const visibleItems: MenuItem[] = isAdmin
-    ? [...menuItems, { path: '/admin', label: 'Admin Dashboard', icon: ShieldCheck }]
-    : menuItems;
+
+  const visibleItems: MenuItem[] = !isMember
+    ? browseMenuItems
+    : isAdmin
+      ? [...memberMenuItems, { path: '/admin', label: 'Admin Dashboard', icon: ShieldCheck }]
+      : memberMenuItems;
 
   // Their own player page, the same destination RankingsPage uses for everyone
   // else. A member who has not claimed a profile has no player row and so no
@@ -86,6 +100,13 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
     navigate('/');
     onClose();
   };
+
+  const displayName = isGuest
+    ? (profile?.username ? `@${profile.username}` : profile?.email ?? 'Guest')
+    : (profile?.display_name || profile?.email || 'Member');
+  const roleLabel = isGuest
+    ? 'Guest (Read-Only)'
+    : (profile ? profile.role.replace(/_/g, ' ') : '');
 
   return (
     <>
@@ -149,7 +170,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
             </div>
 
             {/* Profile Section */}
-            {profile && (
+            {profile ? (
               <motion.button
                 type="button"
                 className="shrink-0 w-full text-left px-4 py-4 border-b cursor-pointer transition-opacity hover:opacity-80"
@@ -166,21 +187,30 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                       color: 'var(--toc-theme-on-accent, #ffffff)',
                     }}
                   >
-                    {(profile.display_name || profile.email)?.[0]?.toUpperCase() || 'U'}
+                    {(isGuest ? profile.username || profile.email : profile.display_name || profile.email)?.[0]?.toUpperCase() || 'U'}
                   </div>
                   {/* Profile Info */}
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold truncate" style={{ color: 'var(--color-text-primary)' }}>
-                      {profile.display_name || profile.email}
+                      {displayName}
                     </div>
                     <div className="text-xs capitalize truncate" style={{ color: 'var(--color-text-secondary)' }}>
-                      {profile.role.replace(/_/g, ' ')}
+                      {roleLabel}
                     </div>
                   </div>
                   {/* Arrow */}
                   <ArrowRight size={16} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)' }} />
                 </div>
               </motion.button>
+            ) : (
+              <div className="shrink-0 px-4 py-3 border-b" style={{ borderColor: 'var(--color-border-default)' }}>
+                <div className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                  Public Preview
+                </div>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                  Browsing read-only. Sign in as a member or guest to comment.
+                </div>
+              </div>
             )}
 
             {/* Navigation Items */}
@@ -233,29 +263,47 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
               })}
             </div>
 
-            {/* Settings Section */}
+            {/* Footer Section */}
             <div className="shrink-0 border-t px-2 py-3 space-y-1" style={{ borderColor: 'var(--color-border-default)' }}>
-              <motion.button
-                onClick={() => handleNavigate('/settings')}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
-                style={{ color: 'var(--color-text-secondary)' }}
-                whileHover={{ x: 4 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <Gear size={20} weight="bold" />
-                <span className="text-sm font-medium">Settings</span>
-              </motion.button>
+              {session ? (
+                <>
+                  <motion.button
+                    type="button"
+                    onClick={() => handleNavigate('/settings')}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                    whileHover={{ x: 4 }}
+                    whileTap={{ scale: 0.98 }}
+                  >
+                    <Gear size={20} weight="bold" aria-hidden="true" />
+                    <span className="text-sm font-medium">{isGuest ? 'Guest Account' : 'Settings'}</span>
+                  </motion.button>
 
-              <motion.button
-                onClick={handleSignOut}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
-                style={{ color: 'var(--color-text-secondary)' }}
-                whileHover={{ x: 4 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <DoorOpen size={20} weight="bold" />
-                <span className="text-sm font-medium">Sign Out</span>
-              </motion.button>
+                  <motion.button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
+                    style={{ color: 'var(--color-text-secondary)' }}
+                    whileHover={{ x: 4 }}
+                    whileTap={{ scale: 0.98 }}
+                  >
+                    <DoorOpen size={20} weight="bold" aria-hidden="true" />
+                    <span className="text-sm font-medium">Sign Out</span>
+                  </motion.button>
+                </>
+              ) : (
+                <motion.button
+                  type="button"
+                  onClick={() => handleNavigate('/login')}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:opacity-80"
+                  style={{ color: 'var(--color-accent-primary)' }}
+                  whileHover={{ x: 4 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  <SignIn size={20} weight="bold" aria-hidden="true" />
+                  <span className="text-sm font-semibold">Sign In / Guest Access</span>
+                </motion.button>
+              )}
             </div>
           </motion.nav>
         )}
