@@ -1768,7 +1768,12 @@ function PushDeliveryStatus() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('push_delivery_status');
       if (error) throw error;
-      return data;
+      return data as {
+        pg_net_installed: boolean;
+        supabase_url_set: boolean;
+        service_key_set: boolean;
+        reminders_can_push: boolean;
+      };
     },
     staleTime: 60_000,
   });
@@ -1859,8 +1864,18 @@ function SettingsTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
     // Asking for the row back is the only way to see a refusal: RLS lets only a
     // super admin write settings, and it refuses by matching no rows rather than
     // by raising an error, which this used to report as "Saved".
+    const payload = {
+      min_race: Number(form.min_race),
+      challenge_range: Number(form.challenge_range),
+      cooldown_hours: Number(form.cooldown_hours),
+      challenge_expiry_days: Number(form.challenge_expiry_days),
+      challenge_response_hours: Number(form.challenge_response_hours),
+      match_play_days: Number(form.match_play_days),
+      challenge_weekly_limit: Number(form.challenge_weekly_limit),
+      first_challenge_range: Number(form.first_challenge_range),
+    };
     const { data, error } = await supabase.from('league_settings')
-      .update(form).eq('id', settings.id).select('id');
+      .update(payload).eq('id', settings.id).select('id');
     setSaving(false);
     if (error) {
       // These values drive every rule check in the app. Reporting success on a

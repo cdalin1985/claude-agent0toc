@@ -10,6 +10,7 @@
   --toc-theme-muted: #9ca3af;
   --toc-theme-accent: #c62828;
   --toc-theme-accent-2: #ef5350;
+  --toc-theme-on-accent: #ffffff;
   --toc-theme-success: #22c55e;
   --toc-theme-info: #60a5fa;
   --toc-theme-warning: #f59e0b;
@@ -18,6 +19,11 @@
   --toc-theme-glow-soft: rgba(198, 40, 40, 0.14);
   --toc-theme-radius: 14px;
   --toc-theme-blur: 24px;
+  --toc-nav-bg: rgba(10, 8, 8, 0.94);
+  --toc-nav-active-bg: linear-gradient(180deg, #EF5350 0%, #C62828 55%, #8E1B1B 100%);
+  --toc-nav-active-shadow: inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.35), 0 3px 8px rgba(198,40,40,0.45);
+  --toc-scrollbar-thumb: rgba(198, 40, 40, 0.42);
+  --toc-scrollbar-thumb-hover: rgba(239, 83, 80, 0.68);
 }
 
 :root[data-theme='neon-billiards'] {
@@ -32,6 +38,7 @@
   --toc-theme-muted: #9ed1d7;
   --toc-theme-accent: #6dff74;
   --toc-theme-accent-2: #45d8ff;
+  --toc-theme-on-accent: #041014;
   --toc-theme-success: #6dff74;
   --toc-theme-info: #45d8ff;
   --toc-theme-warning: #f7ff7a;
@@ -40,6 +47,28 @@
   --toc-theme-glow-soft: rgba(109, 255, 116, 0.18);
   --toc-theme-radius: 18px;
   --toc-theme-blur: 30px;
+  --toc-nav-bg: rgba(3, 16, 22, 0.94);
+  --toc-nav-active-bg: linear-gradient(180deg, #6dff74 0%, #34d399 58%, #0d9488 100%);
+  --toc-nav-active-shadow: inset 0 1px 0 rgba(255,255,255,0.4), inset 0 -2px 3px rgba(0,0,0,0.35), 0 3px 10px rgba(109,255,116,0.38);
+  --toc-scrollbar-thumb: rgba(109, 255, 116, 0.35);
+  --toc-scrollbar-thumb-hover: rgba(69, 216, 255, 0.62);
+
+  /* Wire @theme color tokens so TopHeader, SideMenu, FAB, and utilities switch cleanly */
+  --color-bg-primary: #021015;
+  --color-bg-surface: #071b24;
+  --color-bg-surface-hover: #0d2a37;
+  --color-bg-surface-elevated: #113545;
+  --color-accent-primary: #6dff74;
+  --color-accent-primary-hover: #45d8ff;
+  --color-accent-win: #6dff74;
+  --color-accent-pending: #f7ff7a;
+  --color-accent-loss: #ff5d8f;
+  --color-accent-gold: #f7ff7a;
+  --color-text-primary: #ebfffb;
+  --color-text-secondary: #9ed1d7;
+  --color-text-tertiary: #6ca6b0;
+  --color-border-default: rgba(95, 255, 222, 0.24);
+  --color-border-accent: #6dff74;
 }
 
 html[data-theme='neon-billiards'],

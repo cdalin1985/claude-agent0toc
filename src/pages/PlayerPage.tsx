@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Swords } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -92,6 +92,7 @@ export default function PlayerPage() {
   const { data: disciplineStats = [] } = useQuery<PlayerDisciplineStats[]>({
     queryKey: ['player-discipline-stats', id],
     queryFn: async () => {
+      if (!id) return [];
       const { data, error } = await supabase
         .from('player_discipline_stats')
         .select('*')
@@ -105,6 +106,7 @@ export default function PlayerPage() {
   const { data: venueStatsRaw } = useQuery<PlayerVenueStats[] | null>({
     queryKey: ['player-venue-stats', id],
     queryFn: async () => {
+      if (!id) return [];
       const { data, error } = await supabase
         .from('player_venue_stats')
         .select('*')
@@ -125,6 +127,7 @@ export default function PlayerPage() {
   const { data: prefs } = useQuery<PlayerPreferences | null>({
     queryKey: ['player-preferences', id],
     queryFn: async () => {
+      if (!id) return null;
       const { data, error } = await supabase
         .from('player_preferences')
         .select('*')
@@ -517,16 +520,33 @@ export default function PlayerPage() {
                     const won = m.winner_id === id;
                     const s1  = m.player1_id === id ? m.player1_score : m.player2_score;
                     const s2  = m.player1_id === id ? m.player2_score : m.player1_score;
+                    const opponentId = m.player1_id === id ? m.player2_id : m.player1_id;
+                    const opponentEntry = rankings.find((r) => r.player.id === opponentId);
+                    const opponentName = opponentEntry?.player.full_name ?? 'League Opponent';
                     return (
-                      <div key={m.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#252525]/50">
-                        <div className={`w-1 h-8 rounded-full ${won ? 'bg-[#22C55E]' : 'bg-[#EF4444]'}`} />
-                        <div className="flex-1">
-                          <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6]">{m.discipline}</div>
-                          <div className="text-xs text-[#9CA3AF] font-[Barlow]">{formatDate(m.completed_at ?? m.scheduled_at)}</div>
+                      <div key={m.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#252525]/50 hover:bg-[#252525]/80 transition-colors">
+                        <div className={`w-1 h-9 rounded-full shrink-0 ${won ? 'bg-[#22C55E]' : 'bg-[#EF4444]'}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6] truncate">
+                            <span className="text-[#9CA3AF] font-normal">vs </span>
+                            <Link
+                              to={`/player/${opponentId}`}
+                              className="hover:underline text-[#E8E2D6] focus:outline-none"
+                            >
+                              {opponentName}
+                            </Link>
+                          </div>
+                          <div className="text-xs text-[#9CA3AF] font-[Barlow]">
+                            {m.discipline} · {formatDate(m.completed_at ?? m.scheduled_at)}
+                          </div>
                         </div>
-                        <div className="font-[Azeret_Mono] font-bold text-lg text-[#E8E2D6]">
+                        <Link
+                          to={`/match/${m.id}`}
+                          aria-label={`View ${m.discipline} match vs ${opponentName} (${s1} to ${s2})`}
+                          className="font-[Azeret_Mono] font-bold text-lg text-[#E8E2D6] shrink-0 px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
+                        >
                           <span style={{ color: won ? '#22C55E' : '#EF4444' }}>{s1}</span>–{s2}
-                        </div>
+                        </Link>
                       </div>
                     );
                   })}

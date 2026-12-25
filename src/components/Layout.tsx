@@ -241,10 +241,13 @@ export const Layout: React.FC = () => {
         invalidate('rankings');
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges' }, () => {
-        invalidate('challenges', 'home-pending-challenges', 'active-challenge-player-ids');
+        invalidate('challenges', 'home-pending-challenges', 'active-challenge-player-ids', 'player-status');
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'challenge_proposals' }, () => {
+        invalidate('challenge-proposals', 'challenges', 'home-pending-challenges');
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, () => {
-        invalidate('matches', 'home-action-matches', 'match', 'rank1-compliance');
+        invalidate('matches', 'home-action-matches', 'match', 'rank1-compliance', 'player-status');
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => {
         invalidate('notifications');

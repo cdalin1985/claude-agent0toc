@@ -152,10 +152,10 @@ export default function RulesPage() {
         </Section>
 
         <Section icon="📣" title="Posting Callouts &amp; Results">
-          <Rule>Callouts are posted on the <strong>Top of the Capital Facebook page</strong> — tag the player when you post the challenge.</Rule>
-          <Rule>All callouts <em>and</em> all match results must be posted to Top of the Capital.</Rule>
-          <Rule>Once a match time is agreed, the <strong>challenger</strong> posts the date and time.</Rule>
-          <Rule>Admins can't update the list unless they're made aware of the results.</Rule>
+          <Rule>Challenges, scheduling proposals, and match results are submitted directly in <strong>TOC.Monster</strong>.</Rule>
+          <Rule>Both players are notified automatically in the app (and via push when enabled) as soon as a challenge or time proposal is sent.</Rule>
+          <Rule>Once a venue and time are accepted by both players, the match is locked in on the schedule automatically.</Rule>
+          <Rule>Both players submit the final score when the match finishes — rankings and stats update automatically the moment both match.</Rule>
         </Section>
 
         <GlassCard className="p-5 border border-[#F59E0B]/40 bg-[#F59E0B]/5">
