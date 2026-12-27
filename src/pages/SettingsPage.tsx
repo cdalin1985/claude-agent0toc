@@ -12,6 +12,7 @@ import { useLeagueSettings, venuesFrom } from '../hooks/useLeagueSettings';
 import { Avatar } from '../components/Avatar';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
+import { ThemeSettingsCard } from '../components/ThemeSettingsCard';
 import type { PlayerPreferences } from '../types/database';
 import { isMissingSchemaObject, onlyExistingColumns } from '../lib/schemaGaps';
 import {
@@ -811,6 +812,11 @@ export default function SettingsPage() {
           </GlassCard>
         </motion.div>
       )}
+
+      {/* Appearance & Theme */}
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06 }}>
+        <ThemeSettingsCard />
+      </motion.div>
 
       {/* Preferences */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
