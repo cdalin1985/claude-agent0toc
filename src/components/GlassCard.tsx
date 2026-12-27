@@ -26,10 +26,10 @@ export const GlassCard: React.FC<GlassCardProps> = ({
     'glass-card ' +
     (gold ? 'gold-shimmer ' : '') +
     (hover ? 'glass-card-hover cursor-pointer ' : '') +
-    (glow ? 'border-[#C62828]/40 shadow-[0_0_20px_rgba(198,40,40,0.15)] ' : '') +
+    (glow ? 'glass-card-glow border-[#C62828]/40 shadow-[0_0_20px_rgba(198,40,40,0.15)] ' : '') +
     className;
 
-  const resolvedStyle = { ...(glow ? { borderColor: 'rgba(198,40,40,0.35)' } : {}), ...style };
+  const resolvedStyle = { ...(glow ? { borderColor: 'var(--toc-theme-border-strong, rgba(198,40,40,0.35))' } : {}), ...style };
   const Component = Tag;
 
   if (onClick) {
