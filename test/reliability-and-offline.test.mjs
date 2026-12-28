@@ -136,7 +136,6 @@ test('manage-treasury Edge Function uses atomic record_treasury_entry RPC instea
     },
   };
   const stubs = {
-    'http/server': { serve: (h) => { handler = h; } },
     'supabase-js': { createClient: () => fakeDb },
     'cors': { corsHeadersFor: () => ({ 'Access-Control-Allow-Origin': 'https://toc.monster' }) },
   };
@@ -145,7 +144,10 @@ test('manage-treasury Edge Function uses atomic record_treasury_entry RPC instea
     assert.ok(key, `unexpected import ${name}`);
     return stubs[key];
   };
-  const Deno = { env: { get: () => 'test-val' } };
+  const Deno = {
+    env: { get: () => 'test-val' },
+    serve: (h) => { handler = h; },
+  };
   const module = { exports: {} };
   new Function('require', 'module', 'exports', 'Deno', 'console', outputText)(
     requireStub, module, module.exports, Deno, { info() {}, warn() {}, error() {} },

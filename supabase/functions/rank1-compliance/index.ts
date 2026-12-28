@@ -1,11 +1,10 @@
-import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { corsHeadersFor } from '../_shared/cors.ts';
 
 const OBLIGATION_DAYS = 30;
 const REQUIRED_TOP5_MATCHES = 2;
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const cors = corsHeadersFor(req);
   const json = (body: Record<string, unknown>, status = 200) =>
     new Response(JSON.stringify(body), {
@@ -48,7 +47,8 @@ serve(async (req) => {
 
     if (!rank1) return json({ error: 'No #1 player found.' }, 404);
 
-    const playerName = rank1.players?.full_name ?? 'Rank #1 player';
+    const rank1Player = Array.isArray(rank1.players) ? rank1.players[0] : rank1.players;
+    const playerName = (rank1Player as { full_name?: string } | null)?.full_name ?? 'Rank #1 player';
 
     if (enforcementPaused) {
       if (enforce) {

@@ -59,7 +59,7 @@ test('an address on file is binding: only it can claim that name', () => {
   // "the address is advisory".
   const c = code(claim);
   assert.match(c, /const isPinned = Boolean\(rosterRow\?\.email\)/);
-  assert.match(c, /if \(isPinned && \(!signedInEmail \|\| signedInEmail !== rosterRow\.email\)\)/);
+  assert.match(c, /if \(isPinned && \(!signedInEmail \|\| signedInEmail !== rosterRow\??\.email\)\)/);
 });
 
 test('no address on file means the claim goes through', () => {
@@ -93,13 +93,13 @@ test('the comparison is case- and whitespace-insensitive on the token side', () 
   // refuse "Dave@Example.com" against a correct roster entry.
   const c = code(claim);
   assert.match(c, /\(user\.email \?\? ''\)\.trim\(\)\.toLowerCase\(\)/);
-  assert.match(c, /signedInEmail !== rosterRow\.email/);
+  assert.match(c, /signedInEmail !== rosterRow\??\.email/);
 });
 
 test('an empty address on the token cannot pass the check', () => {
   // `'' === ''` is true. Without the emptiness guard, a token carrying no email
   // would match a roster row that somehow held an empty string.
-  assert.match(code(claim), /!signedInEmail \|\| signedInEmail !== rosterRow\.email/);
+  assert.match(code(claim), /!signedInEmail \|\| signedInEmail !== rosterRow\??\.email/);
 });
 
 test('a refusal does not disclose the address on file', () => {
@@ -107,7 +107,7 @@ test('a refusal does not disclose the address on file', () => {
   // "we expected dave@..." hands a member's email to anyone who can read a name
   // off the public ladder.
   const refusal = claim.slice(claim.indexOf('That is not the email'), claim.indexOf('That is not the email') + 400);
-  assert.doesNotMatch(refusal, /rosterRow\.email/);
+  assert.doesNotMatch(refusal, /rosterRow\??\.email/);
 });
 
 test('every claim records whether it was actually checked', () => {

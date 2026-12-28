@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { corsHeadersFor } from '../_shared/cors.ts';
 
 const DISCIPLINES = ['8 Ball', '9 Ball', '10 Ball'] as const;
@@ -194,7 +193,7 @@ async function sendInviteOrLookupExisting(
   return { authUserId: found.id, inviteSent: false, alreadyExisted: true };
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   const json = (body: Record<string, unknown>, status = 200): Response =>
     new Response(JSON.stringify(body), {

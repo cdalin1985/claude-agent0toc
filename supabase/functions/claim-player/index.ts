@@ -1,8 +1,7 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { corsHeadersFor } from '../_shared/cors.ts';
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
@@ -86,7 +85,7 @@ serve(async (req) => {
     const signedInEmail = (user.email ?? '').trim().toLowerCase();
     const isPinned = Boolean(rosterRow?.email);
 
-    if (isPinned && (!signedInEmail || signedInEmail !== rosterRow.email)) {
+    if (isPinned && (!signedInEmail || signedInEmail !== rosterRow?.email)) {
       // Deliberately does not say which address is on file. Telling an
       // unrecognised caller "we expected dave@..." hands out a member's email
       // to anyone who can guess a name off the public ladder.

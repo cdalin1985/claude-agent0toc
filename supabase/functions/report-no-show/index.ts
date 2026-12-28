@@ -15,11 +15,10 @@
 // done inside that one locked call rather than as a sequence of writes from
 // here, because a half-applied swap leaves two players holding one position.
 
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { corsHeadersFor } from '../_shared/cors.ts';
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   const json = (body: Record<string, unknown>, status = 200): Response =>
     new Response(JSON.stringify(body), {

@@ -1,8 +1,10 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sendPush } from '../_shared/sendPush.ts';
 import { MATCH_FEE_CENTS } from '../_shared/fees.ts';
 import { corsHeadersFor } from '../_shared/cors.ts';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AdminSupabaseClient = SupabaseClient<any>;
 
 type PaymentMethod = 'cash_envelope' | 'paypal' | 'cash_app' | 'venmo';
 
@@ -87,7 +89,7 @@ function validateFinalScore(
 }
 
 async function recordMatchFeePayments(
-  supabase: ReturnType<typeof createClient>,
+  supabase: AdminSupabaseClient,
   matchId: string,
   actorProfileId: string,
   payers: MatchFeePayer[],
@@ -131,7 +133,7 @@ async function recordMatchFeePayments(
 // disputed. Called from both paths so admin dispute resolution doesn't have
 // to chase down payment methods after the fact.
 async function recordSubmittedMatchFees(
-  supabase: ReturnType<typeof createClient>,
+  supabase: AdminSupabaseClient,
   match: Record<string, unknown>,
   actorProfileId: string,
 ): Promise<void> {
@@ -204,7 +206,7 @@ type ConfirmOutcome =
     rankChange: RankChange | null;
   };
 
-async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
+async function checkRank1Compliance(supabase: AdminSupabaseClient) {
   const { data: settings } = await supabase
     .from('league_settings')
     .select('rank1_enforcement_paused')
@@ -245,7 +247,7 @@ async function checkRank1Compliance(supabase: ReturnType<typeof createClient>) {
 }
 
 /** Moves a submitted match to disputed. False when another request already settled it. */
-async function claimAsDisputed(supabase: ReturnType<typeof createClient>, matchId: string): Promise<boolean> {
+async function claimAsDisputed(supabase: AdminSupabaseClient, matchId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from('matches')
     .update({ status: 'disputed' })
@@ -264,7 +266,7 @@ async function claimAsDisputed(supabase: ReturnType<typeof createClient>, matchI
  * logs its own failure and the rest still run.
  */
 async function announceConfirmedResult(
-  supabase: ReturnType<typeof createClient>,
+  supabase: AdminSupabaseClient,
   matchId: string,
   { winnerId, loserId, winnerScore, loserScore, rankChange }: Extract<ConfirmOutcome, { applied: true }>,
 ): Promise<void> {
@@ -313,7 +315,7 @@ async function announceConfirmedResult(
   await step('the Rank #1 obligation check', () => checkRank1Compliance(supabase));
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const cors = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
