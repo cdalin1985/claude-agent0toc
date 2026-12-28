@@ -1,6 +1,6 @@
 // Bump CACHE_VERSION whenever caching behavior changes; old caches are
 // cleaned up on activate.
-const CACHE_VERSION = 'toc-v4';
+const CACHE_VERSION = 'toc-v5';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -165,8 +165,10 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title ?? 'Top of the Capital', {
       body: data.body ?? '',
-      icon: '/toc-icon.svg',
-      badge: '/toc-icon.svg',
+      // PNGs rather than SVGs: Android Chrome and iOS Safari ignore or render
+      // blank boxes for SVG notification icons and monochrome status-bar badges.
+      icon: '/icon-192.png',
+      badge: '/badge-96.png',
       data: { url },
       tag,
       renotify: true,
@@ -185,8 +187,10 @@ self.addEventListener('notificationclick', (event) => {
         // startsWith, not includes: 'evil.test/?x=https://toc.app' contains our
         // origin without being it.
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          client.navigate(url);
-          return client.focus();
+          const nav = typeof client.navigate === 'function'
+            ? Promise.resolve(client.navigate(url)).catch(() => null)
+            : Promise.resolve(null);
+          return nav.then(() => client.focus());
         }
       }
       if (clients.openWindow) return clients.openWindow(url);
