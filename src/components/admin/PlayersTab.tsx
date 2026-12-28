@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, ArrowUpCircle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { failureMessage } from '../../lib/humanError';
@@ -8,6 +8,13 @@ import { Button } from '../Button';
 import { Badge } from '../Badge';
 import { InlineQueryError } from '../InlineQueryError';
 import type { Player } from '../../types/database';
+
+interface GuestAccountRow {
+  profile_id: string;
+  username: string;
+  email: string;
+  updated_at: string;
+}
 
 // ─── Players ─────────────────────────────────────────────────────────────────
 
@@ -41,6 +48,31 @@ export default function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClien
   const rosterByPlayer = useMemo(
     () => new Map(rosterEmails.map((r) => [r.player_id, r.email])),
     [rosterEmails],
+  );
+  const rosterPlayerByEmail = useMemo(
+    () => new Map(rosterEmails.map((r) => [r.email.trim().toLowerCase(), r.player_id])),
+    [rosterEmails],
+  );
+
+  const {
+    data: guests = [],
+    isError: guestsError,
+    refetch: refetchGuests,
+  } = useQuery<GuestAccountRow[]>({
+    queryKey: ['admin-guests'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('guest_profiles')
+        .select('profile_id, username, email, updated_at')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as GuestAccountRow[];
+    },
+  });
+
+  const unclaimedActivePlayers = useMemo(
+    () => players.filter((p) => !p.profile_id && p.is_active),
+    [players],
   );
 
   // Metrics lookup for Fargo ratings
@@ -315,6 +347,59 @@ export default function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClien
   };
 
 
+  const [promotingGuestId, setPromotingGuestId] = useState<string | null>(null);
+  const [guestLinkMap, setGuestLinkMap] = useState<Record<string, string>>({});
+  const [promoteError, setPromoteError] = useState('');
+  const [promoteBanner, setPromoteBanner] = useState('');
+
+  const handlePromoteGuest = async (guest: GuestAccountRow) => {
+    setPromotingGuestId(guest.profile_id);
+    setPromoteError('');
+    setPromoteBanner('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setPromoteError('Session expired — please log in again.');
+        return;
+      }
+
+      const defaultLinked = rosterPlayerByEmail.get(guest.email.trim().toLowerCase()) ?? '';
+      const selectedPlayerId =
+        guestLinkMap[guest.profile_id] !== undefined
+          ? guestLinkMap[guest.profile_id]
+          : defaultLinked;
+
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/promote-guest`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          guest_profile_id: guest.profile_id,
+          player_id: selectedPlayerId || null,
+        }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; message?: string };
+      if (!res.ok || json.error) {
+        setPromoteError(json.error ?? 'Could not promote that guest account.');
+        return;
+      }
+      setPromoteBanner(json.message ?? `Promoted @${guest.username} to League Member.`);
+      qc.invalidateQueries({ queryKey: ['admin-guests'] });
+      qc.invalidateQueries({ queryKey: ['admin-players'] });
+      qc.invalidateQueries({ queryKey: ['admin-roster-emails'] });
+      qc.invalidateQueries({ queryKey: ['rankings'] });
+      qc.invalidateQueries({ queryKey: ['audit-events'] });
+      qc.invalidateQueries({ queryKey: ['activity-feed-full'] });
+    } catch {
+      setPromoteError('Connection problem — guest account was not promoted. Try again.');
+    } finally {
+      setPromotingGuestId(null);
+    }
+  };
+
+
   return (
     <div className="space-y-3">
       {adding ? (
@@ -348,7 +433,84 @@ export default function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClien
 
       {addBanner && <p className="text-[#22C55E] text-xs font-[Barlow]">{addBanner}</p>}
       {inviteBanner && <p className="text-[#22C55E] text-xs font-[Barlow]">{inviteBanner}</p>}
+      {promoteBanner && <p className="text-[#22C55E] text-xs font-[Barlow]">{promoteBanner}</p>}
       {activeError && <p className="text-[#EF4444] text-xs font-[Barlow]">{activeError}</p>}
+      {promoteError && <p className="text-[#EF4444] text-xs font-[Barlow]">{promoteError}</p>}
+
+      {(guests.length > 0 || guestsError) && (
+        <GlassCard className="p-4">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6]">Guest Accounts</h2>
+            {guests.length > 0 && (
+              <Badge variant="default" className="text-[10px]">
+                {guests.length} {guests.length === 1 ? 'guest' : 'guests'}
+              </Badge>
+            )}
+          </div>
+          <p className="text-[#9CA3AF] text-xs font-[Barlow] mb-3">
+            Promote a read-only Guest to League Member, optionally linking them directly to an unclaimed roster spot.
+          </p>
+          {guestsError ? (
+            <InlineQueryError
+              message="Couldn't load guest accounts."
+              onRetry={() => refetchGuests()}
+            />
+          ) : (
+            <div className="space-y-3">
+              {guests.map((g) => {
+                const defaultLinked = rosterPlayerByEmail.get(g.email.trim().toLowerCase()) ?? '';
+                const selectedPlayerId =
+                  guestLinkMap[g.profile_id] !== undefined
+                    ? guestLinkMap[g.profile_id]
+                    : defaultLinked;
+                const isPromoting = promotingGuestId === g.profile_id;
+                return (
+                  <div
+                    key={g.profile_id}
+                    className="p-3 rounded-xl bg-[#252525]/60 border border-white/10 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-[Barlow] font-semibold text-sm text-[#E8E2D6] truncate">
+                          @{g.username}
+                        </div>
+                        <div className="font-[Barlow] text-xs text-[#9CA3AF] truncate">
+                          {g.email}
+                        </div>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={isPromoting}
+                        onClick={() => handlePromoteGuest(g)}
+                      >
+                        <ArrowUpCircle size={14} aria-hidden="true" />
+                        Promote to Member
+                      </Button>
+                    </div>
+                    <select
+                      aria-label={`Roster profile to link for @${g.username}`}
+                      value={selectedPlayerId}
+                      onChange={(e) =>
+                        setGuestLinkMap((prev) => ({ ...prev, [g.profile_id]: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#1A1A1A] border border-[#333] text-[#E8E2D6] font-[Barlow] text-xs focus:outline-none focus:border-[#C62828]"
+                    >
+                      <option value="">Promote only (let them claim later)</option>
+                      {unclaimedActivePlayers.map((up) => (
+                        <option key={up.id} value={up.id}>
+                          Link to {up.full_name}
+                          {defaultLinked === up.id ? ' (email matches roster)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </GlassCard>
+      )}
 
       {inactiveReview.length > 0 && (
         <GlassCard className="p-4">

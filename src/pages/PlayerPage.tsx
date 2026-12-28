@@ -20,6 +20,8 @@ import { EmptyState } from '../components/EmptyState';
 import { QueryError } from '../components/QueryError';
 import { formatDate } from '../utils/time';
 import { canChallenge } from '../lib/challengeRules';
+import { HeadToHeadStrip } from '../components/HeadToHeadStrip';
+import { RankHistorySparkline } from '../components/RankHistorySparkline';
 import type { Match, PlayerDisciplineStats, PlayerVenueStats, PlayerPreferences } from '../types/database';
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
@@ -202,14 +204,6 @@ export default function PlayerPage() {
   const totalMatches = stats?.matches_played ?? 0;
   const overallWinPct = totalMatches > 0 ? Math.round(((stats?.wins ?? 0) / totalMatches) * 100) : 0;
 
-  // Head-to-head vs viewer
-  const h2h = matches.filter((m) =>
-    (m.player1_id === myPlayer?.id || m.player2_id === myPlayer?.id) &&
-    (m.player1_id === id || m.player2_id === id)
-  );
-  const h2hWins   = h2h.filter((m) => m.winner_id === myPlayer?.id).length;
-  const h2hLosses = h2h.filter((m) => m.loser_id === myPlayer?.id).length;
-
   // Active discipline stats
   const ds = disciplineStats.find((d) => d.discipline === discTab);
   const dsWinPct = ds && ds.matches_played > 0 ? Math.round((ds.wins / ds.matches_played) * 100) : 0;
@@ -292,6 +286,20 @@ export default function PlayerPage() {
         </GlassCard>
       </motion.div>
 
+      {/* Head-to-head matchup strip ("You vs. Opponent") */}
+      {!isSelf && myPlayer && id && (
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.04, duration: 0.35 }}>
+          <HeadToHeadStrip
+            myPlayerId={myPlayer.id}
+            opponentId={id}
+            opponentName={player.full_name}
+            myRank={myRanking?.ranking.position}
+            opponentRank={ranking.position}
+            className="mb-4"
+          />
+        </motion.div>
+      )}
+
       {/* Overall stats */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06, duration: 0.35 }}>
         <GlassCard className="p-4 mb-4">
@@ -331,6 +339,19 @@ export default function PlayerPage() {
             ))}
           </div>
         </GlassCard>
+      </motion.div>
+
+      {/* Rank-history sparkline */}
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08, duration: 0.35 }}>
+        <RankHistorySparkline
+          playerId={player.id}
+          matches={matches}
+          currentPosition={ranking.position}
+          previousPosition={ranking.previous_position}
+          bestRankAchieved={stats?.best_rank_achieved}
+          updatedAt={ranking.updated_at}
+          className="mb-4"
+        />
       </motion.div>
 
       {/* A player may keep their itemised stats private. They always see their
@@ -447,26 +468,6 @@ export default function PlayerPage() {
       )}
 
       </>)}
-
-      {/* Head-to-head */}
-      {!isSelf && h2h.length > 0 && myPlayer && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.14, duration: 0.35 }}>
-          <GlassCard className="p-4 mb-4">
-            <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Head to Head</h2>
-            <div className="flex items-center justify-center gap-6">
-              <div className="text-center">
-                <div className="font-[Azeret_Mono] text-3xl font-bold text-[#22C55E]">{h2hWins}</div>
-                <div className="text-[#9CA3AF] text-xs font-[Barlow]">Your Wins</div>
-              </div>
-              <div className="text-[#9CA3AF] text-lg font-[Bebas_Neue]">VS</div>
-              <div className="text-center">
-                <div className="font-[Azeret_Mono] text-3xl font-bold text-[#EF4444]">{h2hLosses}</div>
-                <div className="text-[#9CA3AF] text-xs font-[Barlow]">Their Wins</div>
-              </div>
-            </div>
-          </GlassCard>
-        </motion.div>
-      )}
 
       {/* Match history */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18, duration: 0.35 }}>

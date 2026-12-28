@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, MapPin, Calendar } from 'lucide-react';
+import { Clock, MapPin, Calendar, CalendarPlus } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
 import { useRankings } from '../hooks/useRankings';
@@ -17,6 +17,7 @@ import { QueryError } from '../components/QueryError';
 import { PlayerStatusStrip } from '../components/PlayerStatusStrip';
 import { formatDateTime, getLocalDateString } from '../utils/time';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
+import { downloadMatchIcs } from '../lib/ics';
 import type { Challenge, ChallengeProposal } from '../types/database';
 
 // Venues come from league_settings; a venue added in Admin appears here with
@@ -598,6 +599,27 @@ export default function ChallengesPage() {
                           >
                             View Match
                           </Button>
+                          {c.status === 'scheduled' && c.scheduled_at && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadMatchIcs({
+                                  id: c.id,
+                                  player1Name: getPlayerName(c.challenger_id),
+                                  player2Name: getPlayerName(c.challenged_id),
+                                  discipline: c.discipline,
+                                  raceLength: c.race_length,
+                                  venue: c.venue ?? 'TBD',
+                                  scheduledAt: c.scheduled_at!,
+                                });
+                              }}
+                            >
+                              <CalendarPlus size={14} aria-hidden="true" />
+                              Add to Calendar
+                            </Button>
+                          )}
                           {c.status === 'scheduled' && (
                             confirmWashId === c.id ? (
                               <div className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>

@@ -20,18 +20,23 @@ Deno.serve(async (req) => {
     const { player_id } = await req.json();
     if (!player_id) return new Response(JSON.stringify({ error: 'player_id required' }), { status: 400, headers: corsHeaders });
 
-    // Guest accounts are read-only visitors and cannot claim a roster spot.
-    const { data: callerProfile } = await supabase
+    // Look up caller role. Guest accounts are read-only by default, EXCEPT when
+    // an admin has pinned their exact sign-in email to an unclaimed roster spot
+    // in player_roster_emails — in that case claiming auto-promotes them to a
+    // full League Member with a complete audit trail.
+    const { data: callerProfile, error: callerProfileErr } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', user.id)
       .maybeSingle();
-    if (callerProfile?.role === 'guest') {
+    if (callerProfileErr) {
+      console.error(`[claim] caller profile lookup failed for ${user.id}: ${callerProfileErr.message}`);
       return new Response(
-        JSON.stringify({ error: 'Guest accounts are read-only and cannot claim a league profile.' }),
-        { status: 403, headers: corsHeaders },
+        JSON.stringify({ error: 'Could not verify your account. Please try again.' }),
+        { status: 500, headers: corsHeaders },
       );
     }
+    const isGuest = callerProfile?.role === 'guest';
 
     // Check user hasn't already claimed
     const { data: existingPlayer } = await supabase
@@ -95,6 +100,17 @@ Deno.serve(async (req) => {
       }), { status: 403, headers: corsHeaders });
     }
 
+    // Guests may NEVER claim an unpinned/open roster spot — only a verified
+    // player_roster_emails match auto-promotes a Guest to a League Member.
+    if (isGuest && !isPinned) {
+      return new Response(
+        JSON.stringify({
+          error: 'Guest accounts are read-only and can only claim a league profile once an admin has pinned your email on the roster.',
+        }),
+        { status: 403, headers: corsHeaders },
+      );
+    }
+
     // Claim it. `.is('profile_id', null)` makes the check and the write a single
     // statement, so two people tapping the same name cannot both pass. Previously
     // this write's result was discarded and success was reported unconditionally,
@@ -118,6 +134,32 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'This player was just claimed by someone else. Please pick another name.' }), { status: 409, headers: corsHeaders });
     }
 
+    // If this caller was a signed-in Guest whose email matched player_roster_emails,
+    // promote their profile role from 'guest' to 'player'. Roll back the player
+    // link if the role update fails so we never leave a guest half-claimed.
+    if (isGuest) {
+      const { data: promoted, error: promoteErr } = await supabase
+        .from('profiles')
+        .update({ role: 'player', display_name: targetPlayer.full_name })
+        .eq('id', user.id)
+        .eq('role', 'guest')
+        .select('id')
+        .maybeSingle();
+
+      if (promoteErr || !promoted) {
+        console.error(`[claim] guest promotion failed for ${user.id}: ${promoteErr?.message ?? 'no row updated'}`);
+        await supabase
+          .from('players')
+          .update({ profile_id: null })
+          .eq('id', player_id)
+          .eq('profile_id', user.id);
+        return new Response(
+          JSON.stringify({ error: 'Could not upgrade your guest account. Please try again.' }),
+          { status: 500, headers: corsHeaders },
+        );
+      }
+    }
+
     // Log audit event. Never fail the claim over the audit trail.
     const { error: auditError } = await supabase.from('audit_events').insert({
       actor_profile_id: user.id,
@@ -131,9 +173,27 @@ Deno.serve(async (req) => {
         player_name: targetPlayer.full_name,
         matched_roster_email: isPinned,
         claimed_by_email: signedInEmail || null,
+        promoted_from_guest: isGuest,
       },
     });
     if (auditError) console.error(`[claim] audit insert failed for player ${player_id}: ${auditError.message}`);
+
+    if (isGuest) {
+      const { error: promoAuditErr } = await supabase.from('audit_events').insert({
+        actor_profile_id: user.id,
+        action: 'guest_promoted_to_member',
+        target_type: 'profile',
+        target_id: user.id,
+        detail: {
+          player_id,
+          player_name: targetPlayer.full_name,
+          matched_roster_email: true,
+          email: signedInEmail || null,
+          promotion_source: 'claim_player_roster_match',
+        },
+      });
+      if (promoAuditErr) console.error(`[claim] promotion audit insert failed for ${user.id}: ${promoAuditErr.message}`);
+    }
 
     // Say it out loud. An unpinned claim is not checked against anything, so
     // the safety net is that a wrong one is visible immediately -- to the whole
@@ -142,9 +202,11 @@ Deno.serve(async (req) => {
     const { error: feedError } = await supabase.from('activity_feed').insert({
       event_type: 'player_claimed',
       headline: `${targetPlayer.full_name} claimed their profile.`,
-      detail: isPinned
-        ? 'Matched the sign-up email on file.'
-        : 'Self sign-up · not checked against a sign-up email.',
+      detail: isGuest
+        ? 'Upgraded from Guest after matching the sign-up email on file.'
+        : isPinned
+          ? 'Matched the sign-up email on file.'
+          : 'Self sign-up · not checked against a sign-up email.',
       actor_player_id: player_id,
     });
     if (feedError) console.error(`[claim] activity insert failed for player ${player_id}: ${feedError.message}`);
@@ -175,10 +237,16 @@ Deno.serve(async (req) => {
           .map((a: { id: string }) => ({
             player_id: a.id,
             type: 'player_claimed',
-            title: isPinned ? 'Profile claimed' : 'Profile claimed — not verified',
-            body: isPinned
-              ? `${targetPlayer.full_name} signed up and matched the email on file.`
-              : `${targetPlayer.full_name} was claimed by ${signedInEmail || 'an account with no email'}, with no sign-up email on file to check it against. Release the claim from the Admin tab if that is not them.`,
+            title: isGuest
+              ? 'Guest upgraded to member'
+              : isPinned
+                ? 'Profile claimed'
+                : 'Profile claimed — not verified',
+            body: isGuest
+              ? `${targetPlayer.full_name} upgraded from a Guest account after matching the email on file.`
+              : isPinned
+                ? `${targetPlayer.full_name} signed up and matched the email on file.`
+                : `${targetPlayer.full_name} was claimed by ${signedInEmail || 'an account with no email'}, with no sign-up email on file to check it against. Release the claim from the Admin tab if that is not them.`,
             reference_type: 'player',
           }));
 
@@ -189,7 +257,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(
+      JSON.stringify({ success: true, promoted_from_guest: isGuest }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+    );
   } catch (e) {
     // Postgres errors carry constraint, column and table names. Log the real
     // one for us; return something a player can act on.
