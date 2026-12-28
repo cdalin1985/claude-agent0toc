@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -27,7 +28,7 @@ const migrationName = readdirSync(join(root, 'supabase/migrations'))
   .pop();
 const migration = read(`supabase/migrations/${migrationName}`);
 const admin = read('src/components/admin/SettingsTab.tsx');
-const settings = read('src/pages/SettingsPage.tsx');
+const settings = readSettingsSources(root);
 const definerAssert = read('supabase/tests/migrations/04_definer_privileges_assert.sql');
 
 const sql = migration.replace(/^\s*--.*$/gm, '');

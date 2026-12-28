@@ -19,11 +19,12 @@ export interface MockState {
   createdChallenges: Array<Record<string, unknown>>;
   scoreUpdates: Array<Record<string, unknown>>;
   themePrefUpdates: Array<Record<string, unknown>>;
+  claimCalls: Array<Record<string, unknown>>;
 }
 
 const NOW_ISO = new Date().toISOString();
 
-const PLAYERS = [
+const BASE_PLAYERS = [
   {
     id: 'p1',
     profile_id: 'u-player-1',
@@ -72,24 +73,43 @@ const PLAYERS = [
     created_at: NOW_ISO,
     updated_at: NOW_ISO,
   },
+  {
+    id: 'p4',
+    profile_id: null as string | null,
+    full_name: 'Dana Unclaimed',
+    nickname: null,
+    avatar_url: null,
+    is_active: true,
+    is_new_member: true,
+    has_completed_first_challenge: false,
+    phone: null,
+    home_venue: 'Valley Hub',
+    preferred_discipline: '8 Ball',
+    bio: null,
+    created_at: NOW_ISO,
+    updated_at: NOW_ISO,
+  },
 ];
 
 const RANKINGS = [
   { id: 'r1', player_id: 'p1', position: 1, points: 100, previous_position: 1, rank1_since: NOW_ISO, updated_at: NOW_ISO },
   { id: 'r2', player_id: 'p2', position: 2, points: 90, previous_position: 3, rank1_since: null, updated_at: NOW_ISO },
   { id: 'r3', player_id: 'p3', position: 3, points: 80, previous_position: 2, rank1_since: null, updated_at: NOW_ISO },
+  { id: 'r4', player_id: 'p4', position: 4, points: 70, previous_position: 4, rank1_since: null, updated_at: NOW_ISO },
 ];
 
 const METRICS = [
   { id: 'pm1', player_id: 'p1', fargo_rating: 620, fargo_robustness: 400, fargo_updated_at: null, apa_8ball_sl: 7, apa_9ball_sl: 8, updated_at: NOW_ISO },
   { id: 'pm2', player_id: 'p2', fargo_rating: 590, fargo_robustness: 300, fargo_updated_at: null, apa_8ball_sl: 6, apa_9ball_sl: 7, updated_at: NOW_ISO },
   { id: 'pm3', player_id: 'p3', fargo_rating: 560, fargo_robustness: 250, fargo_updated_at: null, apa_8ball_sl: 6, apa_9ball_sl: 6, updated_at: NOW_ISO },
+  { id: 'pm4', player_id: 'p4', fargo_rating: 520, fargo_robustness: 100, fargo_updated_at: null, apa_8ball_sl: 5, apa_9ball_sl: 5, updated_at: NOW_ISO },
 ];
 
 const STATS = [
   { id: 'ps1', player_id: 'p1', wins: 12, losses: 3, current_streak: 4, best_streak: 6, updated_at: NOW_ISO },
   { id: 'ps2', player_id: 'p2', wins: 9, losses: 5, current_streak: 2, best_streak: 4, updated_at: NOW_ISO },
   { id: 'ps3', player_id: 'p3', wins: 7, losses: 6, current_streak: -1, best_streak: 3, updated_at: NOW_ISO },
+  { id: 'ps4', player_id: 'p4', wins: 0, losses: 0, current_streak: 0, best_streak: 0, updated_at: NOW_ISO },
 ];
 
 const LEAGUE_SETTINGS = {
@@ -162,8 +182,9 @@ export async function setupMockSupabase(
   page: Page,
   user: MockUserProfile | null = null,
 ): Promise<MockState> {
+  const players = BASE_PLAYERS.map((p) => ({ ...p }));
   const state: MockState = {
-    currentUser: user,
+    currentUser: user ? { ...user } : null,
     comments: [
       {
         id: 'cmt-seed-1',
@@ -188,9 +209,12 @@ export async function setupMockSupabase(
         race_length: 7,
         venue: 'Eagles 4040',
         scheduled_at: NOW_ISO,
+        completed_at: null,
         status: 'in_progress',
         player1_score: 2,
         player2_score: 1,
+        player1_rank_at_match: 1,
+        player2_rank_at_match: 2,
         player1_submitted: false,
         player2_submitted: false,
         player1_submitted_winner_id: null,
@@ -202,13 +226,135 @@ export async function setupMockSupabase(
         player1_payment_method: null,
         player2_payment_method: null,
         winner_id: null,
+        loser_id: null,
         created_at: NOW_ISO,
         updated_at: NOW_ISO,
+      },
+      {
+        id: 'm-sched-1',
+        challenge_id: 'c-sched-1',
+        player1_id: 'p1',
+        player2_id: 'p2',
+        discipline: '9 Ball',
+        race_length: 7,
+        venue: 'Eagles 4040',
+        scheduled_at: '2026-12-30T02:00:00.000Z',
+        completed_at: null,
+        status: 'scheduled',
+        player1_score: 0,
+        player2_score: 0,
+        player1_rank_at_match: 1,
+        player2_rank_at_match: 2,
+        player1_submitted: false,
+        player2_submitted: false,
+        player1_submitted_winner_id: null,
+        player2_submitted_winner_id: null,
+        player1_submitted_player1_score: null,
+        player1_submitted_player2_score: null,
+        player2_submitted_player1_score: null,
+        player2_submitted_player2_score: null,
+        player1_payment_method: null,
+        player2_payment_method: null,
+        winner_id: null,
+        loser_id: null,
+        created_at: NOW_ISO,
+        updated_at: NOW_ISO,
+      },
+      {
+        id: 'm-hist-1',
+        challenge_id: 'c-hist-1',
+        player1_id: 'p1',
+        player2_id: 'p2',
+        discipline: '9 Ball',
+        race_length: 7,
+        venue: 'Eagles 4040',
+        scheduled_at: '2026-11-15T01:00:00.000Z',
+        completed_at: '2026-11-15T02:00:00.000Z',
+        status: 'confirmed',
+        player1_score: 7,
+        player2_score: 4,
+        player1_rank_at_match: 2,
+        player2_rank_at_match: 4,
+        player1_submitted: true,
+        player2_submitted: true,
+        player1_submitted_winner_id: 'p1',
+        player2_submitted_winner_id: 'p1',
+        player1_submitted_player1_score: 7,
+        player1_submitted_player2_score: 4,
+        player2_submitted_player1_score: 7,
+        player2_submitted_player2_score: 4,
+        player1_payment_method: null,
+        player2_payment_method: 'venmo',
+        winner_id: 'p1',
+        loser_id: 'p2',
+        created_at: '2026-11-15T01:00:00.000Z',
+        updated_at: '2026-11-15T02:00:00.000Z',
+      },
+      {
+        id: 'm-hist-2',
+        challenge_id: 'c-hist-2',
+        player1_id: 'p2',
+        player2_id: 'p3',
+        discipline: '8 Ball',
+        race_length: 7,
+        venue: 'Valley Hub',
+        scheduled_at: '2026-11-28T01:00:00.000Z',
+        completed_at: '2026-11-28T02:00:00.000Z',
+        status: 'confirmed',
+        player1_score: 7,
+        player2_score: 5,
+        player1_rank_at_match: 3,
+        player2_rank_at_match: 2,
+        player1_submitted: true,
+        player2_submitted: true,
+        player1_submitted_winner_id: 'p2',
+        player2_submitted_winner_id: 'p2',
+        player1_submitted_player1_score: 7,
+        player1_submitted_player2_score: 5,
+        player2_submitted_player1_score: 7,
+        player2_submitted_player2_score: 5,
+        player1_payment_method: null,
+        player2_payment_method: 'cash_app',
+        winner_id: 'p2',
+        loser_id: 'p3',
+        created_at: '2026-11-28T01:00:00.000Z',
+        updated_at: '2026-11-28T02:00:00.000Z',
+      },
+      {
+        id: 'm-hist-3',
+        challenge_id: 'c-hist-3',
+        player1_id: 'p3',
+        player2_id: 'p2',
+        discipline: '10 Ball',
+        race_length: 6,
+        venue: 'Eagles 4040',
+        scheduled_at: '2026-12-10T01:00:00.000Z',
+        completed_at: '2026-12-10T02:00:00.000Z',
+        status: 'confirmed',
+        player1_score: 6,
+        player2_score: 3,
+        player1_rank_at_match: 3,
+        player2_rank_at_match: 2,
+        player1_submitted: true,
+        player2_submitted: true,
+        player1_submitted_winner_id: 'p3',
+        player2_submitted_winner_id: 'p3',
+        player1_submitted_player1_score: 6,
+        player1_submitted_player2_score: 3,
+        player2_submitted_player1_score: 6,
+        player2_submitted_player2_score: 3,
+        player1_payment_method: null,
+        player2_payment_method: 'venmo',
+        winner_id: 'p3',
+        loser_id: 'p2',
+        created_at: '2026-12-10T01:00:00.000Z',
+        updated_at: '2026-12-10T02:00:00.000Z',
       },
     ],
     createdChallenges: [],
     scoreUpdates: [],
     themePrefUpdates: [],
+    claimCalls: [],
   };
 
   if (user) {
@@ -272,6 +418,22 @@ export async function setupMockSupabase(
       return fulfillJson(route, { challenge_id: 'ch-e2e-1' });
     }
 
+    if (path === '/functions/v1/claim-player' && method === 'POST') {
+      const payload = req.postDataJSON() as { player_id?: string };
+      state.claimCalls.push(payload);
+      const target = players.find((p) => p.id === payload.player_id);
+      if (!target || target.profile_id) {
+        return fulfillJson(route, { error: 'This player has already been claimed.' }, 409);
+      }
+      const wasGuest = state.currentUser?.role === 'guest';
+      if (state.currentUser) {
+        target.profile_id = state.currentUser.id;
+        state.currentUser.role = 'player';
+        state.currentUser.display_name = target.full_name;
+      }
+      return fulfillJson(route, { success: true, promoted_from_guest: wasGuest });
+    }
+
     if (path === '/functions/v1/update-match-score' && method === 'POST') {
       const payload = req.postDataJSON() as {
         match_id: string;
@@ -281,7 +443,7 @@ export async function setupMockSupabase(
       state.scoreUpdates.push(payload);
       const match = state.matches.find((m) => m.id === payload.match_id);
       if (match) {
-        const callerPlayer = PLAYERS.find((p) => p.profile_id === state.currentUser?.id);
+        const callerPlayer = players.find((p) => p.profile_id === state.currentUser?.id);
         if (callerPlayer?.id === match.player2_id) {
           match.player2_score = payload.my_score;
           match.player1_score = payload.opponent_score;
@@ -306,6 +468,7 @@ export async function setupMockSupabase(
         const profile = state.currentUser
           ? {
               id: state.currentUser.id,
+              email: state.currentUser.email,
               role: state.currentUser.role,
               username: state.currentUser.username,
               display_name: state.currentUser.display_name,
@@ -318,11 +481,18 @@ export async function setupMockSupabase(
       }
 
       if (table === 'players_public' || table === 'players') {
+        const profileIdRaw = url.searchParams.get('profile_id');
         const profileId = extractEqFilter(url, 'profile_id');
         const idFilter = extractEqFilter(url, 'id');
-        let rows = PLAYERS;
-        if (profileId) rows = rows.filter((p) => p.profile_id === profileId);
+        const activeFilter = extractEqFilter(url, 'is_active');
+        let rows = players;
+        if (profileIdRaw === 'is.null') {
+          rows = rows.filter((p) => p.profile_id === null);
+        } else if (profileId) {
+          rows = rows.filter((p) => p.profile_id === profileId);
+        }
         if (idFilter) rows = rows.filter((p) => p.id === idFilter);
+        if (activeFilter === 'true') rows = rows.filter((p) => p.is_active);
         return fulfillJson(route, single ? (rows[0] ?? null) : rows);
       }
 
@@ -365,13 +535,48 @@ export async function setupMockSupabase(
       if (table === 'matches') {
         const orParam = url.searchParams.get('or') ?? '';
         const idFilter = extractEqFilter(url, 'id');
-        let rows = state.matches;
+        const statusParam = url.searchParams.get('status') ?? '';
+        const winnerParam = url.searchParams.get('winner_id') ?? '';
+        let rows = [...state.matches];
+
         if (idFilter) {
           rows = rows.filter((m) => m.id === idFilter);
-        } else if (orParam.includes('id.eq.')) {
-          const matchId = orParam.match(/id\.eq\.([^,)]+)/)?.[1];
+        } else if (/(?:^|[(,])id\.eq\./.test(orParam)) {
+          const matchId = orParam.match(/(?:^|[(,])id\.eq\.([^,)]+)/)?.[1];
           if (matchId) rows = rows.filter((m) => m.id === matchId || m.challenge_id === matchId);
+        } else if (orParam.includes('and(player1_id.eq.')) {
+          const pairMatch = orParam.match(/and\(player1_id\.eq\.([^,]+),player2_id\.eq\.([^)]+)\)/);
+          if (pairMatch) {
+            const [, a, b] = pairMatch;
+            rows = rows.filter(
+              (m) =>
+                (m.player1_id === a && m.player2_id === b) ||
+                (m.player1_id === b && m.player2_id === a),
+            );
+          }
+        } else if (orParam.includes('player1_id.eq.') && orParam.includes('player2_id.eq.')) {
+          const pid = orParam.match(/player1_id\.eq\.([^,)]+)/)?.[1];
+          if (pid) rows = rows.filter((m) => m.player1_id === pid || m.player2_id === pid);
         }
+
+        if (statusParam.startsWith('in.(')) {
+          const allowed = statusParam
+            .slice(4, -1)
+            .split(',')
+            .map((s) => s.trim().replace(/^"|"$/g, ''));
+          rows = rows.filter((m) => allowed.includes(String(m.status)));
+        }
+        if (winnerParam === 'not.is.null') {
+          rows = rows.filter((m) => m.winner_id != null);
+        }
+
+        // Order descending by completed_at when requested so latest meeting is first.
+        if ((url.searchParams.get('order') ?? '').includes('completed_at.desc')) {
+          rows.sort((a, b) =>
+            String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')),
+          );
+        }
+
         return fulfillJson(route, single ? (rows[0] ?? null) : rows);
       }
 
