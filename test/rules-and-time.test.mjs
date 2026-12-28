@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,44 +10,41 @@ const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 const migration = read('supabase', 'migrations', '20260807120000_enforce_match_window_and_reminders.sql');
 const cooldownMigration = read('supabase', 'migrations', '20260807130000_unify_post_match_cooldowns.sql');
 const resolveDispute = read('supabase', 'functions', 'resolve-dispute', 'index.ts');
+const confirmMigration = read('supabase', 'migrations', '20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase', 'functions', 'submit-result', 'index.ts');
 const createChallenge = read('supabase', 'functions', 'create-challenge', 'index.ts');
 const respondToChallenge = read('supabase', 'functions', 'respond-to-challenge', 'index.ts');
 const databaseTypes = read('src', 'types', 'database.ts');
 const rulesPage = read('src', 'pages', 'RulesPage.tsx');
-const adminPage = read('src', 'pages', 'AdminPage.tsx');
+const adminPage = readAdminSources();
 
 // --- README rule: a winner who climbs also cools down -----------------------
 
 test('a win that moves the winner up the list creates a cooldown for them too', () => {
   // README: "If you win (lower seed beats higher seed): ... You must wait 24
-  // hours before challenging up again."
-  assert.match(submitResult, /async function createPostMatchCooldowns\(/);
-  assert.match(submitResult, /climberId: string \| null/);
-  assert.match(submitResult, /p_climber_id: climberId,/);
+  // hours before challenging up again." The outcome itself is checked against a
+  // real database in 24_atomic_confirmation_assert.sql.
+  assert.match(confirmMigration, /PERFORM public\.apply_post_match_cooldowns\(\s*v_loser_id,\s*CASE WHEN v_climbed THEN v_winner_id END\s*\);/);
   // The old loser-only helper must be gone, not merely unused.
   assert.doesNotMatch(submitResult, /createPostLossCooldown/);
 });
 
 test('the climber cooldown is keyed off an actual ranking change, not merely winning', () => {
   // README: "If you defend your spot (higher seed wins): You can challenge up
-  // immediately". rankChange is set only on the climb branch, so a successful
-  // defence passes null and gets no cooldown.
-  assert.match(submitResult, /createPostMatchCooldowns\(supabase, loserId, rankChange \? winnerId : null\)/);
+  // immediately". A CASE with no ELSE is NULL, so a successful defence passes
+  // null and gets no cooldown.
+  assert.match(confirmMigration, /CASE WHEN v_climbed THEN v_winner_id END/);
+  assert.doesNotMatch(confirmMigration, /apply_post_match_cooldowns\(\s*v_loser_id,\s*v_winner_id/);
 });
 
 test('the climb branch is entered on a lower seed winning, and rankChange is set only there', () => {
-  // This is the line the whole rule turns on. Flip it to `wPos < lPos` and the
-  // cooldown inverts -- defenders punished, climbers free -- with every other
-  // assertion in this file still passing. Positions are 1-based, so the winner
-  // having the HIGHER number means they were the lower seed and climbed.
-  const climbBranch = submitResult.match(/if \(wPos > lPos\) \{[\s\S]*?\n {4}\}/);
-  assert.ok(climbBranch, 'expected a `if (wPos > lPos) {` climb branch in confirmResult');
-  assert.match(climbBranch[0], /rankChange = \{/);
-  assert.match(climbBranch[0], /cascade_ranking_after_win/);
-  // rankChange must not be assigned anywhere outside that branch.
-  const assignments = submitResult.match(/rankChange = /g) ?? [];
-  assert.equal(assignments.length, 1, 'rankChange should be assigned exactly once, inside the climb branch');
+  // This is the line the whole rule turns on. Flip it to `<` and the cooldown
+  // inverts -- defenders punished, climbers free. Positions are 1-based, so the
+  // winner having the HIGHER number means they were the lower seed and climbed.
+  assert.match(confirmMigration, /v_climbed := v_winner_old > v_loser_old;/);
+  assert.equal((confirmMigration.match(/v_climbed :=/g) ?? []).length, 1, 'v_climbed should be decided exactly once');
+  assert.match(confirmMigration, /IF v_climbed THEN\s*PERFORM public\.cascade_ranking_after_win\(v_winner_id, v_loser_id\);\s*END IF;/);
+  assert.match(confirmMigration, /'rankChange', CASE WHEN v_climbed THEN/);
 });
 
 test('a cooldown blocks challenging up but not challenging down', () => {
@@ -77,8 +75,9 @@ test('the 409 names which rule the player is sitting out', () => {
 });
 
 test('the ranking reads that gate the cascade, stats and cooldowns are not swallowed', () => {
-  assert.match(submitResult, /if \(winnerRank\.error\) throw winnerRank\.error;/);
-  assert.match(submitResult, /if \(loserRank\.error\) throw loserRank\.error;/);
+  // A missing position would make every comparison NULL and quietly read as a
+  // defence, so it has to stop the confirmation instead.
+  assert.match(confirmMigration, /IF v_winner_old IS NULL OR v_loser_old IS NULL THEN\s*RAISE EXCEPTION/);
 });
 
 test('cooldown length still comes from league_settings rather than a literal', () => {
@@ -91,7 +90,8 @@ test('cooldown length still comes from league_settings rather than a literal', (
 test('the cooldown rule has exactly one implementation, called by all three paths', () => {
   // It was previously written three times with three different answers.
   assert.match(cooldownMigration, /CREATE OR REPLACE FUNCTION public\.apply_post_match_cooldowns\(/i);
-  assert.match(submitResult, /\.rpc\('apply_post_match_cooldowns', \{/);
+  assert.match(confirmMigration, /PERFORM public\.apply_post_match_cooldowns\(/);
+  assert.doesNotMatch(confirmMigration, /INSERT INTO public\.cooldowns/i);
   assert.match(resolveDispute, /\.rpc\('apply_post_match_cooldowns', \{/);
   assert.match(cooldownMigration, /v_cooldown_ids := public\.apply_post_match_cooldowns\(/i);
   // No path may keep its own inline cooldown INSERT.
@@ -180,10 +180,11 @@ test('the weekly limit counts filtered rows and surfaces a failed count', () => 
   assert.doesNotMatch(createChallenge, /count: 'exact', head: true \}\)\.eq\('challenger_id', challenger\.id\)\.gte\('created_at', sevenDaysAgo\)/);
 });
 
-test('respond-to-challenge records why a challenge was cancelled', () => {
-  // A wash of a still-pending challenge is a withdrawal: there was never a time
-  // to fail to agree on.
-  assert.match(respondToChallenge, /const cancelReason = challenge\.status === 'pending' \? 'withdrawn' : 'wash';/);
+test('respond-to-challenge records why a challenge was cancelled and blocks pending wash', () => {
+  // Pending challenges cannot be washed (closing the loophole that let a
+  // challenged player dodge Declining = Forfeit). Wash only applies once
+  // accepted/scheduled; cancel withdraws pending challenges and clears expired ones.
+  assert.match(respondToChallenge, /if \(challenge\.status === 'pending'\) \{\s*\n\s*return new Response\(JSON\.stringify\(\{ error: 'A pending challenge cannot be washed/);
   assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: cancelReason \}\)/);
   assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: 'withdrawn' \}\)/);
 });
@@ -191,7 +192,7 @@ test('respond-to-challenge records why a challenge was cancelled', () => {
 test('the wash and withdraw writes are guarded by their prior status AND act on the rowcount', () => {
   // A prior-status filter that nobody inspects is decoration: the handler would
   // still announce a wash it did not perform.
-  assert.match(respondToChallenge, /\.in\('status', \['pending', 'accepted', 'scheduled'\]\)\s*\n\s*\.select\('id'\);/);
+  assert.match(respondToChallenge, /\.in\('status', \['accepted', 'scheduled'\]\)\s*\n\s*\.select\('id'\);/);
   assert.match(respondToChallenge, /if \(!washed\?\.length\) \{/);
   assert.match(respondToChallenge, /\.eq\('status', 'pending'\)\s*\n\s*\.select\('id'\);/);
   assert.match(respondToChallenge, /if \(!withdrawn\?\.length\) \{/);
@@ -218,9 +219,11 @@ test('the wash guard returns a conflict status rather than a bare 200', () => {
   assert.doesNotMatch(washBranch[0], /JSON\.stringify\(\{ error[^}]*\}\), \{ headers:/);
 });
 
-test('an admin cancelling a challenge does not charge the challenger for it', () => {
-  assert.match(adminPage, /\.update\(\{ status: 'cancelled', cancel_reason: 'wash' \}\)/);
+test('an admin cancelling a challenge routes through service-role edge function and does not charge the challenger', () => {
+  assert.match(adminPage, /action: 'admin_cancel'/);
   assert.match(adminPage, /Could not cancel that challenge/);
+  assert.match(respondToChallenge, /if \(action === 'admin_cancel'\) \{/);
+  assert.match(respondToChallenge, /\.update\(\{ status: 'cancelled', cancel_reason: 'wash' \}\)/);
 });
 
 test('an admin action error is cleared when a different action is opened', () => {
@@ -233,9 +236,11 @@ test('an admin action error is cleared when a different action is opened', () =>
 
 test('a failed forfeit is reported rather than closing the panel as if it worked', () => {
   // A forfeit moves ladder positions; silently failing is a standings problem.
+  // resolve-dispute now marks the challenge forfeited under service role.
   assert.match(adminPage, /Could not record that forfeit\. Nothing was changed\./);
-  assert.match(adminPage, /The result was recorded but the challenge did not close/);
+  assert.match(adminPage, /is_forfeit: true/);
   assert.match(adminPage, /Connection problem — the forfeit was not recorded/);
+  assert.match(resolveDispute, /status: markAsForfeit \? 'forfeited' : 'resolved'/);
 });
 
 test('a failed league-settings save is reported rather than showing Saved', () => {
@@ -263,9 +268,9 @@ test('the in-app rulebook matches the shipped cooldown and play-window behaviour
   assert.doesNotMatch(rulesPage, /you climbed, or you got passed/);
 });
 
-test('washing a challenge tells the other player', () => {
+test('washing a challenge tells the other player with aligned challenge_cancelled type', () => {
   assert.match(respondToChallenge, /const otherPlayerId = isChallenger \? challenge\.challenged_id : challenge\.challenger_id;/);
-  assert.match(respondToChallenge, /type: 'challenge_expired',/);
+  assert.match(respondToChallenge, /type: 'challenge_cancelled',/);
   assert.match(respondToChallenge, /await sendPush\(supabase, otherPlayerId,/);
 });
 

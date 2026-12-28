@@ -176,7 +176,15 @@ test('the notifications respond flow surfaces errors and clears its loading stat
 });
 
 test('a challenge still being scheduled is visible to both players', () => {
-  assert.match(challengesPage, /\['pending', 'accepted'\]\.includes\(c\.status\)/);
+  // Both sides carry it through 'scheduled' too. Incoming used to stop at
+  // 'accepted', so agreeing a time made the challenge disappear for the player
+  // who had been challenged, and this assertion pinned that list in place.
+  for (const side of ['incoming', 'outgoing']) {
+    const line = challengesPage.match(new RegExp(`const ${side} += .*`))?.[0] ?? '';
+    for (const status of ['pending', 'accepted', 'scheduled']) {
+      assert.ok(line.includes(`'${status}'`), `${side} drops '${status}' challenges`);
+    }
+  }
   assert.match(challengesPage, /Pick a time/);
 });
 

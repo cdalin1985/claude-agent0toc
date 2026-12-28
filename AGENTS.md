@@ -37,7 +37,7 @@ When doing TOC work:
 
 ## TOC canon
 
-- Minimum race = 6.
+- Minimum race = 5.
 - New league member first challenge = up to 10 spots above.
 - Regular non-top-10 = up to 5 spots above only.
 - Top 10 = up/down 5 spots.

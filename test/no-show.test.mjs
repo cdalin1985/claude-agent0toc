@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 // The no-show rule, added to the board 2 August 2026:
 //
 //   "A no show w/o letting your opponent know will drop you to the challengers
@@ -18,7 +19,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 
 const migration = read('supabase/migrations/20260822150000_no_show_spot_swap.sql');
 const fn = read('supabase/functions/report-no-show/index.ts');
-const admin = read('src/pages/AdminPage.tsx');
+const admin = readAdminSources();
 const deploy = read('.github/workflows/deploy-edge-functions.yml');
 const code = migration.replace(/^\s*--.*$/gm, '');
 

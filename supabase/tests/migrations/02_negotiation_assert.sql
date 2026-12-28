@@ -12,6 +12,8 @@ DO $$
 DECLARE
   p_a      uuid;
   p_b      uuid;
+  p_c      uuid;
+  p_d      uuid;
   c_live   uuid;
   c_stale  uuid;
   prop_a   uuid;
@@ -22,7 +24,9 @@ BEGIN
   SELECT COALESCE(MAX(position), 0) INTO base FROM rankings;
   INSERT INTO players (full_name) VALUES ('Negotiator A') RETURNING id INTO p_a;
   INSERT INTO players (full_name) VALUES ('Negotiator B') RETURNING id INTO p_b;
-  INSERT INTO rankings (player_id, position) VALUES (p_a, base + 1), (p_b, base + 2);
+  INSERT INTO players (full_name) VALUES ('Negotiator C') RETURNING id INTO p_c;
+  INSERT INTO players (full_name) VALUES ('Negotiator D') RETURNING id INTO p_d;
+  INSERT INTO rankings (player_id, position) VALUES (p_a, base + 1), (p_b, base + 2), (p_c, base + 3), (p_d, base + 4);
 
   INSERT INTO challenges (challenger_id, challenged_id, discipline, race_length, status, expires_at)
   VALUES (p_a, p_b, '8 Ball', 7, 'accepted', now() + interval '5 days')
@@ -66,10 +70,10 @@ BEGIN
   -- --------------------------------------------- negotiation cannot outlive ---
   -- A challenge being scheduled, past its response deadline, must expire.
   INSERT INTO challenges (challenger_id, challenged_id, discipline, race_length, status, expires_at)
-  VALUES (p_b, p_a, '9 Ball', 7, 'accepted', now() - interval '1 hour')
+  VALUES (p_d, p_c, '9 Ball', 7, 'accepted', now() - interval '1 hour')
   RETURNING id INTO c_stale;
   INSERT INTO challenge_proposals (challenge_id, proposed_by_player_id, venue, scheduled_at)
-  VALUES (c_stale, p_a, 'Eagles 4040', now() + interval '2 days');
+  VALUES (c_stale, p_c, 'Eagles 4040', now() + interval '2 days');
 
   n := public.expire_stale_challenges();
   IF n < 1 THEN failures := array_append(failures, 'expire_stale_challenges did not expire a stale negotiation'); END IF;

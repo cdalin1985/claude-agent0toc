@@ -26,3 +26,23 @@ export function formatDate(dateString: string): string {
     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
   });
 }
+
+/** Local calendar date in YYYY-MM-DD for <input type="date" min={...}> (avoids UTC rollover after 5-6 PM MT). */
+export function getLocalDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/** Human-readable countdown for future timestamps like challenge expires_at. */
+export function formatTimeUntil(dateString: string): string {
+  const diff = new Date(dateString).getTime() - Date.now();
+  if (Number.isNaN(diff) || diff <= 0) return 'expired';
+  const mins = Math.ceil(diff / 60000);
+  if (mins < 60) return `in ${mins}m`;
+  const hours = Math.round(diff / 3600000);
+  if (hours < 48) return `in ${hours}h`;
+  const days = Math.round(diff / 86400000);
+  return `in ${days}d`;
+}

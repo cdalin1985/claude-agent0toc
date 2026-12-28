@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronLeft, Swords } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -10,32 +10,34 @@ import { InlineQueryError } from '../components/InlineQueryError';
 import { useLeagueSettings, venuesFrom } from '../hooks/useLeagueSettings';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
 import { Avatar } from '../components/Avatar';
+import { PoolBall } from '../components/PoolBall';
 import { GlassCard } from '../components/GlassCard';
 import { InactivePlayerBanner } from '../components/InactivePlayerBanner';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { CardSkeleton } from '../components/Skeleton';
+import { EmptyState } from '../components/EmptyState';
+import { QueryError } from '../components/QueryError';
 import { formatDate } from '../utils/time';
+import { canChallenge } from '../lib/challengeRules';
 import type { Match, PlayerDisciplineStats, PlayerVenueStats, PlayerPreferences } from '../types/database';
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
 const DISCIPLINES: Discipline[] = ['8 Ball', '9 Ball', '10 Ball'];
-const DISC_EMOJI: Record<Discipline, string> = { '8 Ball': '🎱', '9 Ball': '🔵', '10 Ball': '🟡' };
+const DISC_BALL: Record<Discipline, number> = { '8 Ball': 8, '9 Ball': 9, '10 Ball': 10 };
 type HistoryFilter = 'All' | 'Wins' | 'Losses' | '8 Ball' | '9 Ball' | '10 Ball';
-
-function canChallenge(myPos: number, theirPos: number, isFirstChallenge: boolean): boolean {
-  if (myPos === theirPos) return false;
-  if (myPos === 1) return true; // #1 can challenge anyone (top-5 obligation)
-  if (myPos <= 10) return Math.abs(myPos - theirPos) <= 5; // top-10: ±5 in either direction
-  if (isFirstChallenge) return theirPos < myPos && (myPos - theirPos) <= 10;
-  return theirPos < myPos && (myPos - theirPos) <= 5;
-}
 
 export default function PlayerPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { player: myPlayer } = useAuthStore();
-  const { data: rankings = [] } = useRankings();
+  const {
+    data: rankings = [],
+    isLoading: rankingsLoading,
+    isError: rankingsError,
+    refetch: refetchRankings,
+    isRefetching: rankingsRefetching,
+  } = useRankings();
   const [discTab, setDiscTab]         = useState<Discipline>('8 Ball');
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('All');
 
@@ -69,6 +71,9 @@ export default function PlayerPage() {
         .select('*')
         .or(`player1_id.eq.${id},player2_id.eq.${id}`)
         .in('status', ['confirmed', 'resolved'])
+        // A wash or a no-show closes the unplayed match as 'resolved' with no
+        // winner. It is not part of anybody's record.
+        .not('winner_id', 'is', null)
         .order('completed_at', { ascending: false })
         .limit(20);
       if (error) throw error;
@@ -80,6 +85,7 @@ export default function PlayerPage() {
   const { data: disciplineStats = [] } = useQuery<PlayerDisciplineStats[]>({
     queryKey: ['player-discipline-stats', id],
     queryFn: async () => {
+      if (!id) return [];
       const { data, error } = await supabase
         .from('player_discipline_stats')
         .select('*')
@@ -93,6 +99,7 @@ export default function PlayerPage() {
   const { data: venueStatsRaw } = useQuery<PlayerVenueStats[] | null>({
     queryKey: ['player-venue-stats', id],
     queryFn: async () => {
+      if (!id) return [];
       const { data, error } = await supabase
         .from('player_venue_stats')
         .select('*')
@@ -113,6 +120,7 @@ export default function PlayerPage() {
   const { data: prefs } = useQuery<PlayerPreferences | null>({
     queryKey: ['player-preferences', id],
     queryFn: async () => {
+      if (!id) return null;
       const { data, error } = await supabase
         .from('player_preferences')
         .select('*')
@@ -134,6 +142,7 @@ export default function PlayerPage() {
   const showDetails = prefs?.show_profile_details ?? true;
   const showStats   = prefs?.show_stats_publicly ?? true;
   const isSelf      = myPlayer?.id === id;
+  const canSeeDetails = showDetails || isSelf;
 
   const { data: leagueSettings } = useLeagueSettings();
   // Venues are admin-editable, so the tabs come from settings. A venue added in
@@ -151,11 +160,40 @@ export default function PlayerPage() {
   const vsWinPct = vs && vs.matches_played > 0 ? Math.round((vs.wins / vs.matches_played) * 100) : 0;
   const vsAvgRace = vs && vs.matches_played > 0 ? (vs.total_race_length / vs.matches_played).toFixed(1) : '—';
 
-  if (!targetRanking) {
+  if (rankingsError && !targetRanking) {
+    return (
+      <div className="min-h-screen px-4 pt-8">
+        <QueryError
+          message="Couldn't load this player's profile. Check your signal and try again."
+          onRetry={() => refetchRankings()}
+          retrying={rankingsRefetching}
+        />
+      </div>
+    );
+  }
+
+  if (rankingsLoading) {
     return (
       <div className="min-h-screen px-4 pt-8 space-y-4">
         <CardSkeleton lines={4} />
         <CardSkeleton lines={3} />
+      </div>
+    );
+  }
+
+  if (!targetRanking) {
+    return (
+      <div className="min-h-screen px-4 pt-8">
+        <EmptyState
+          icon="🎱"
+          title="Player Not Found"
+          message="This player isn't on the league list right now."
+          action={
+            <Button variant="primary" onClick={() => navigate('/rankings')}>
+              Back to The List
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -189,7 +227,7 @@ export default function PlayerPage() {
       {/* Hero card */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
         <GlassCard className="p-6 text-center relative overflow-hidden mb-4">
-          {showDetails && player.banner_url && (
+          {canSeeDetails && player.banner_url && (
             <div
               className="absolute inset-0 opacity-25 pointer-events-none bg-cover bg-center"
               style={{ backgroundImage: `url(${player.banner_url})` }}
@@ -201,10 +239,10 @@ export default function PlayerPage() {
             <InactivePlayerBanner playerName={player.full_name} />
           )}
           <h1 className="font-[Bebas_Neue] text-4xl text-[#E8E2D6]">{player.full_name}</h1>
-          {showDetails && player.nickname && (
+          {canSeeDetails && player.nickname && (
             <div className="font-[Barlow] text-sm text-[#9CA3AF] -mt-1">“{player.nickname}”</div>
           )}
-          {showDetails && player.tagline && (
+          {canSeeDetails && player.tagline && (
             <p className="text-[#C9C3B8] text-sm font-[Barlow] italic mt-1 max-w-xs mx-auto leading-snug">
               {player.tagline}
             </p>
@@ -212,7 +250,7 @@ export default function PlayerPage() {
           <div className="flex items-center justify-center flex-wrap gap-2 mt-2">
             <span
               className="font-[Azeret_Mono] text-2xl font-bold"
-              style={{ color: (showDetails && player.accent_color) || '#C62828' }}
+              style={{ color: (canSeeDetails && player.accent_color) || '#C62828' }}
             >
               #{ranking.position}
             </span>
@@ -228,7 +266,7 @@ export default function PlayerPage() {
               Robustness: {metrics.fargo_robustness}
             </div>
           )}
-          {showDetails && (player.home_venue || player.years_playing !== null || player.cue_brand) && (
+          {canSeeDetails && (player.home_venue || player.years_playing !== null || player.cue_brand) && (
             <div className="flex items-center justify-center flex-wrap gap-2 mt-3">
               {player.home_venue && <Badge variant="default">📍 {player.home_venue}</Badge>}
               {player.years_playing !== null && (
@@ -239,7 +277,7 @@ export default function PlayerPage() {
               {player.cue_brand && <Badge variant="default">🎯 {player.cue_brand}</Badge>}
             </div>
           )}
-          {showDetails && player.bio && (
+          {canSeeDetails && player.bio && (
             <p className="text-[#9CA3AF] text-sm font-[Barlow] mt-3 max-w-xs mx-auto leading-snug">
               {player.bio}
             </p>
@@ -325,11 +363,12 @@ export default function PlayerPage() {
                 key={d}
                 onClick={() => setDiscTab(d)}
                 className={[
-                  'flex-1 py-2 rounded-lg text-xs font-[Barlow] font-medium transition-all duration-200 flex items-center justify-center gap-1',
+                  'flex-1 py-2 rounded-lg text-xs font-[Barlow] font-medium transition-all duration-200 flex items-center justify-center gap-1.5',
                   discTab === d ? 'bg-[#C62828] text-white' : 'text-[#9CA3AF]',
                 ].join(' ')}
               >
-                {DISC_EMOJI[d]} {d}
+                <PoolBall position={DISC_BALL[d]} size={18} className="shrink-0" decorative />
+                <span>{d}</span>
               </button>
             ))}
           </div>
@@ -410,7 +449,7 @@ export default function PlayerPage() {
       </>)}
 
       {/* Head-to-head */}
-      {h2h.length > 0 && myPlayer && (
+      {!isSelf && h2h.length > 0 && myPlayer && (
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.14, duration: 0.35 }}>
           <GlassCard className="p-4 mb-4">
             <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Head to Head</h2>
@@ -474,16 +513,33 @@ export default function PlayerPage() {
                     const won = m.winner_id === id;
                     const s1  = m.player1_id === id ? m.player1_score : m.player2_score;
                     const s2  = m.player1_id === id ? m.player2_score : m.player1_score;
+                    const opponentId = m.player1_id === id ? m.player2_id : m.player1_id;
+                    const opponentEntry = rankings.find((r) => r.player.id === opponentId);
+                    const opponentName = opponentEntry?.player.full_name ?? 'League Opponent';
                     return (
-                      <div key={m.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#252525]/50">
-                        <div className={`w-1 h-8 rounded-full ${won ? 'bg-[#22C55E]' : 'bg-[#EF4444]'}`} />
-                        <div className="flex-1">
-                          <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6]">{m.discipline}</div>
-                          <div className="text-xs text-[#9CA3AF] font-[Barlow]">{formatDate(m.completed_at ?? m.scheduled_at)}</div>
+                      <div key={m.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#252525]/50 hover:bg-[#252525]/80 transition-colors">
+                        <div className={`w-1 h-9 rounded-full shrink-0 ${won ? 'bg-[#22C55E]' : 'bg-[#EF4444]'}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-[Barlow] font-medium text-[#E8E2D6] truncate">
+                            <span className="text-[#9CA3AF] font-normal">vs </span>
+                            <Link
+                              to={`/player/${opponentId}`}
+                              className="hover:underline text-[#E8E2D6] focus:outline-none"
+                            >
+                              {opponentName}
+                            </Link>
+                          </div>
+                          <div className="text-xs text-[#9CA3AF] font-[Barlow]">
+                            {m.discipline} · {formatDate(m.completed_at ?? m.scheduled_at)}
+                          </div>
                         </div>
-                        <div className="font-[Azeret_Mono] font-bold text-lg text-[#E8E2D6]">
+                        <Link
+                          to={`/match/${m.id}`}
+                          aria-label={`View ${m.discipline} match vs ${opponentName} (${s1} to ${s2})`}
+                          className="font-[Azeret_Mono] font-bold text-lg text-[#E8E2D6] shrink-0 px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
+                        >
                           <span style={{ color: won ? '#22C55E' : '#EF4444' }}>{s1}</span>–{s2}
-                        </div>
+                        </Link>
                       </div>
                     );
                   })}

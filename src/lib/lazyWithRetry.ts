@@ -71,7 +71,8 @@ export function clearChunkReloadFlag(): void {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function lazyWithRetry<T extends React.ComponentType<unknown>>(
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ): React.LazyExoticComponent<T> {
   return React.lazy(async () => {
@@ -79,7 +80,9 @@ export function lazyWithRetry<T extends React.ComponentType<unknown>>(
 
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       try {
-        return await factory();
+        const mod = await factory();
+        clearChunkReloadFlag();
+        return mod;
       } catch (error) {
         lastError = error;
         if (attempt < ATTEMPTS) await wait(BASE_DELAY_MS * attempt);

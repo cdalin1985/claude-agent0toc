@@ -65,7 +65,15 @@ test('unconfigured is distinguished from mismatched', () => {
 });
 
 test('it reaches production', () => {
-  // A function on disk that is absent from the deploy list never deploys.
+  // A function on disk that is absent from the deploy list never deploys,
+  // and the post-deploy 401 smoke check runs against the full deployed list.
   assert.match(deploy, /vapid-selftest:true/);
-  assert.match(deploy, /vapid-selftest; do/);
+  assert.match(deploy, /DEPLOYED_FUNCTIONS: \$\{\{ steps\.deploy\.outputs\.functions \}\}/);
+  assert.match(deploy, /for name in \$DEPLOYED_FUNCTIONS; do/);
+});
+
+test('it validates VAPID_SUBJECT and flags whitespace without leaking privateKey', () => {
+  assert.match(fn, /subject_valid: subjectValid/);
+  assert.match(fn, /had_whitespace: hadWhitespace/);
+  assert.match(fn, /public_key: publicKey/);
 });

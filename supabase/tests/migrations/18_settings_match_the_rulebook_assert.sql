@@ -27,7 +27,7 @@ DECLARE
 
   -- [column, expected, the rulebook line it comes from]
   checks   text[][] := ARRAY[
-    ['min_race',                 '6',  'Minimum race to six'],
+    ['min_race',                 '5',  'Minimum race to five'],
     ['challenge_range',          '5',  'After your first challenge - up to 5 spots above'],
     ['first_challenge_range',    '10', 'Your first challenge - up to 10 spots above'],
     ['challenge_weekly_limit',   '2',  'Two challenges per week'],

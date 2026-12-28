@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,6 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { routeForIdentity } from '../lib/routeForIdentity';
 import { BACKSTOP_POLL_MS } from '../lib/polling';
+import { setSentryUserContext } from '../lib/sentry';
 
 // How long to let a burst of realtime messages settle before refetching. One
 // ladder move arrives as ~22 separate postgres_changes messages (see the
@@ -30,7 +31,7 @@ const REALTIME_COALESCE_MS = 400;
 // Screens that show bottom nav. '/challenge/' (sending one) is listed apart
 // from '/challenges' because startsWith('/challenges') does not match it, and
 // the Challenges tab is meant to stay lit while a challenge is being sent.
-const NAV_ROUTES = ['/', '/rankings', '/matches', '/notifications', '/settings', '/challenges', '/challenge/'];
+const NAV_ROUTES = ['/', '/rankings', '/matches', '/activity', '/notifications', '/settings', '/challenges', '/challenge/'];
 const showsNav = (path: string) =>
   NAV_ROUTES.some((r) => (r === '/' ? path === '/' : path.startsWith(r)));
 
@@ -74,13 +75,14 @@ export const Layout: React.FC = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const {
-    session, player, identityStatus, isLoading,
+    session, profile, player, identityStatus, isLoading,
     setSession, setProfile, setPlayer, setIdentityStatus, setIsLoading, reset,
   } = useAuthStore();
   const { isOffline, setIsOffline } = useUIStore();
   const [appReady, setAppReady] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const lastFetchedUserIdRef = useRef<string | null>(null);
 
   // This read decides who the app thinks you are, so it has to distinguish
   // "you have no player row" from "we could not find out".
@@ -102,7 +104,7 @@ export const Layout: React.FC = () => {
   const fetchProfileAndPlayer = async (userId: string) => {
     const [profileRes, playerRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      supabase.from('players').select('*').eq('profile_id', userId).maybeSingle(),
+      supabase.from('players_public').select('*').eq('profile_id', userId).maybeSingle(),
     ]);
 
     // Either failing means we do not know who this is. Both reads go to the same
@@ -120,6 +122,7 @@ export const Layout: React.FC = () => {
     setProfile((profileRes.data ?? null) as any);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     setPlayer((playerRes.data ?? null) as any);
+    lastFetchedUserIdRef.current = userId;
     setIdentityStatus('resolved');
   };
 
@@ -152,11 +155,17 @@ export const Layout: React.FC = () => {
 
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) {
-        fetchProfileAndPlayer(session.user.id).catch(() => setIdentityStatus('failed'));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession) {
+        // Routine hourly JWT refreshes emit TOKEN_REFRESHED with a new session
+        // object for the exact same user; don't churn profile/player reads.
+        if (event === 'TOKEN_REFRESHED' && lastFetchedUserIdRef.current === nextSession.user.id) {
+          return;
+        }
+        fetchProfileAndPlayer(nextSession.user.id).catch(() => setIdentityStatus('failed'));
       } else {
+        lastFetchedUserIdRef.current = null;
         reset();
       }
     });
@@ -168,6 +177,15 @@ export const Layout: React.FC = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep Sentry scope tagged with only the anonymized user UUID and role.
+  useEffect(() => {
+    if (session?.user?.id) {
+      setSentryUserContext({ id: session.user.id, role: profile?.role ?? null });
+    } else {
+      setSentryUserContext(null);
+    }
+  }, [session?.user?.id, profile?.role]);
+
   const retryIdentity = async () => {
     if (!session || retrying) return;
     setRetrying(true);
@@ -175,6 +193,8 @@ export const Layout: React.FC = () => {
     await fetchProfileAndPlayer(session.user.id).catch(() => setIdentityStatus('failed'));
     setRetrying(false);
   };
+
+  const isGuest = profile?.role === 'guest';
 
   // Route guards. The decision itself lives in routeForIdentity so it can be
   // tested directly; this effect only applies it.
@@ -184,10 +204,11 @@ export const Layout: React.FC = () => {
       path: location.pathname,
       hasSession: !!session,
       hasPlayer: !!player,
+      isGuest,
       identityStatus,
     });
     if (destination) navigate(destination, { replace: true });
-  }, [session, player, identityStatus, isLoading, location.pathname, navigate]);
+  }, [session, player, isGuest, identityStatus, isLoading, location.pathname, navigate]);
 
   // Realtime subscriptions
   //
@@ -214,9 +235,12 @@ export const Layout: React.FC = () => {
   // and name every key that actually depends on the table. The polls that were
   // covering for this are now backstops rather than the mechanism, and their
   // intervals have been raised to match.
-  useEffect(() => {
-    if (!session) return;
+  //
+  // Keyed on user ID rather than the raw `session` object so routine hourly
+  // TOKEN_REFRESHED events do not tear down and re-subscribe the live socket.
+  const realtimeUserId = session?.user?.id ?? null;
 
+  useEffect(() => {
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -241,10 +265,13 @@ export const Layout: React.FC = () => {
         invalidate('rankings');
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'challenges' }, () => {
-        invalidate('challenges', 'home-pending-challenges', 'active-challenge-player-ids');
+        invalidate('challenges', 'home-pending-challenges', 'active-challenge-player-ids', 'player-status');
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'challenge_proposals' }, () => {
+        invalidate('challenge-proposals', 'challenges', 'home-pending-challenges');
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, () => {
-        invalidate('matches', 'home-action-matches', 'match', 'rank1-compliance');
+        invalidate('matches', 'home-action-matches', 'match', 'rank1-compliance', 'player-status');
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () => {
         invalidate('notifications');
@@ -252,13 +279,16 @@ export const Layout: React.FC = () => {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_feed' }, () => {
         invalidate('activity-feed', 'activity-feed-full');
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
+        invalidate('comments');
+      })
       .subscribe();
 
     return () => {
       if (timer !== null) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [session, queryClient]);
+  }, [realtimeUserId, queryClient]);
 
   // Offline detection
   useEffect(() => {
@@ -290,13 +320,14 @@ export const Layout: React.FC = () => {
   // Only take over the screen when there is nothing to fall back on. If an
   // earlier read already told us who this is, a later failure changes nothing
   // about their identity — carrying on with what we have beats blocking them.
-  const identityUnavailable = !!session && identityStatus === 'failed' && !player;
+  const identityUnavailable = !!session && identityStatus === 'failed' && !player && !isGuest;
 
-  const showNav = showsNav(location.pathname) && !!session && !!player;
+  const isMember = !!session && !!player && !isGuest;
+  const showNav = showsNav(location.pathname) && (isMember || isGuest || !session);
   // Exact match only: startsWith('/') was true on every route, so the FAB
   // showed everywhere. A trailing slash is tolerated ('/rankings/').
   const fabPath = location.pathname.length > 1 ? location.pathname.replace(/\/$/, '') : location.pathname;
-  const showFAB = showNav && ['/', '/rankings', '/matches'].includes(fabPath);
+  const showFAB = isMember && showNav && ['/', '/rankings', '/matches'].includes(fabPath);
 
   return (
     <div className="relative min-h-screen bg-[var(--toc-theme-bg,#0D0D0D)] overflow-hidden">
@@ -338,7 +369,11 @@ export const Layout: React.FC = () => {
         style={{
           // Clears the taller bottom bar plus the iPhone home-indicator area.
           paddingBottom: showNav ? 'calc(72px + max(env(safe-area-inset-bottom), 8px))' : 0,
-          paddingTop: showNav ? '80px' : isOffline ? '36px' : 0,
+          paddingTop: showNav
+            ? 'calc(80px + env(safe-area-inset-top))'
+            : isOffline
+              ? 'calc(36px + env(safe-area-inset-top))'
+              : 'env(safe-area-inset-top)',
           minHeight: '100svh',
         }}
       >
@@ -359,7 +394,7 @@ export const Layout: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {showNav && <BottomNav unreadCount={unreadCount} />}
+      {showNav && <BottomNav unreadCount={unreadCount} isMember={isMember} />}
       <AnimatePresence>{showFAB && <FloatingActionButton show={showFAB} />}</AnimatePresence>
     </div>
   );

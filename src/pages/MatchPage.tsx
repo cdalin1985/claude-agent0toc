@@ -23,7 +23,9 @@ import { QueryError } from '../components/QueryError';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { CoachTip } from '../components/CoachTip';
+import { CommentsSection } from '../components/CommentsSection';
 import { formatDateTime } from '../utils/time';
+import { isCalledOff, scoreClaimProblem } from '../lib/matchOutcome';
 import type { Match } from '../types/database';
 import {
   PAYMENT_METHODS,
@@ -204,7 +206,13 @@ export default function MatchPage() {
   const { player } = useAuthStore();
   const { data: rankings = [] } = useRankings();
   const [submitting, setSubmitting]               = useState(false);
-  const [submitStep, setSubmitStep]               = useState<'winner' | 'payment' | null>(null);
+  const [submitStep, setSubmitStep]               = useState<'winner' | 'dispute' | 'payment' | null>(null);
+  // Set only while the second player is reporting a different score. The first
+  // result is locked by then, so their numbers go in as their own submission and
+  // submit-result turns the mismatch into a dispute for an admin.
+  const [disputing, setDisputing]                 = useState(false);
+  const [claimP1, setClaimP1]                     = useState('');
+  const [claimP2, setClaimP2]                     = useState('');
   const [submitError, setSubmitError]             = useState('');
   const [submittedWinner, setSubmittedWinner]     = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod]         = useState<PaymentMethod | null>(null);
@@ -228,7 +236,11 @@ export default function MatchPage() {
     // invalidates ['match'] on every matches write, so the score moves as it is
     // entered; this is the backstop, not the mechanism. At 5 seconds it was
     // 720 requests an hour per player watching a single match.
-    refetchInterval: LIVE_MATCH_POLL_MS,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status === 'confirmed' || status === 'resolved') return false;
+      return LIVE_MATCH_POLL_MS;
+    },
   });
 
   // Only take over the screen when we have nothing cached — a failed
@@ -278,6 +290,15 @@ export default function MatchPage() {
     : '';
   const canSubmitRaceResult = raceWinnerId !== null && raceSubmissionReason === '';
   const raceWinnerName = raceWinnerId === match.player1_id ? p1Name : raceWinnerId === match.player2_id ? p2Name : '';
+  // Empty boxes are "not entered yet", not zero: Number('') is 0.
+  const claimProblem = claimP1 === '' || claimP2 === ''
+    ? 'Enter both scores.'
+    : scoreClaimProblem(
+        { player1: Number(claimP1), player2: Number(claimP2) },
+        match.race_length,
+        { player1: match.player1_score, player2: match.player2_score },
+      );
+
   const paymentMethodAvailable = (method: PaymentMethodDefinition) => !method.urlEnv || !!paymentMethodUrl(method.id);
 
   const callFn = async (path: string, body: object) => {
@@ -305,12 +326,24 @@ export default function MatchPage() {
   };
 
   const sendScore = async (p1Score: number, p2Score: number) => {
-    await callFn('update-match-score', {
-      match_id: match.id,
-      my_score: isPlayer1 ? p1Score : p2Score,
-      opponent_score: isPlayer1 ? p2Score : p1Score,
-    });
-    qc.invalidateQueries({ queryKey: ['match', id] });
+    const queryKey = ['match', id];
+    await qc.cancelQueries({ queryKey });
+    const previousMatch = qc.getQueryData<Match | null>(queryKey);
+    qc.setQueryData<Match | null>(queryKey, (current) => (
+      current ? { ...current, player1_score: p1Score, player2_score: p2Score } : current
+    ));
+    try {
+      await callFn('update-match-score', {
+        match_id: match.id,
+        my_score: isPlayer1 ? p1Score : p2Score,
+        opponent_score: isPlayer1 ? p2Score : p1Score,
+      });
+    } catch (err) {
+      qc.setQueryData<Match | null>(queryKey, previousMatch);
+      throw err;
+    } finally {
+      qc.invalidateQueries({ queryKey });
+    }
   };
 
   const handleAddPoint = async (winnerId: string) => {
@@ -357,12 +390,20 @@ export default function MatchPage() {
   };
 
   const handleSubmitResult = async () => {
-    const winnerId = raceWinnerId;
+    const claim = { player1: Number(claimP1), player2: Number(claimP2) };
+    if (disputing && claimProblem) {
+      setSubmitError(claimProblem);
+      return;
+    }
+    const finalScore = disputing ? claim : { player1: match.player1_score, player2: match.player2_score };
+    const winnerId = disputing
+      ? (claim.player1 > claim.player2 ? match.player1_id : match.player2_id)
+      : raceWinnerId;
     if (!winnerId) {
       setSubmitError(raceSubmissionReason || 'Complete the race before submitting.');
       return;
     }
-    if (submittedWinner !== winnerId) {
+    if (!disputing && submittedWinner !== winnerId) {
       setSubmittedWinner(winnerId);
       setSubmitError(`${raceWinnerName} is the valid winner for this score.`);
       return;
@@ -379,8 +420,8 @@ export default function MatchPage() {
       const json = await callFn('submit-result', {
         match_id: match.id,
         winner_id: winnerId,
-        final_score_player1: match.player1_score,
-        final_score_player2: match.player2_score,
+        final_score_player1: finalScore.player1,
+        final_score_player2: finalScore.player2,
         payment_method: paymentMethod,
       });
       if (json.error) { setSubmitError(json.error); return; }
@@ -401,6 +442,7 @@ export default function MatchPage() {
     }
   };
 
+  const calledOff    = isCalledOff(match);
   const hasSubmitted = (isPlayer1 && match.player1_submitted) || (isPlayer2 && match.player2_submitted);
   const isWinner    = match.winner_id === player?.id;
   // Single scoreboard: whoever taps "Start Match" first becomes the scorekeeper.
@@ -429,8 +471,8 @@ export default function MatchPage() {
       </button>
 
       <div className="text-center mb-5">
-        <Badge variant={match.status === 'confirmed' ? 'win' : match.status === 'disputed' ? 'loss' : 'pending'}>
-          {match.status.replace('_', ' ').toUpperCase()}
+        <Badge variant={calledOff ? 'default' : match.status === 'confirmed' ? 'win' : match.status === 'disputed' ? 'loss' : 'pending'}>
+          {calledOff ? 'CALLED OFF' : match.status.replace('_', ' ').toUpperCase()}
         </Badge>
         <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-2">
           {match.discipline} · Race to {match.race_length}
@@ -514,7 +556,7 @@ export default function MatchPage() {
                     <CoachTip id="confirm.result" size={12} />
                   </div>
                   <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1">
-                    Recorded score: {match.player1_score}–{match.player2_score}. Submit your result below to confirm or dispute.
+                    Recorded score: {match.player1_score}–{match.player2_score}. Confirm it below, or tell us if it’s wrong.
                   </div>
                 </div>
               </div>
@@ -535,12 +577,29 @@ export default function MatchPage() {
                   }
                   setSubmittedWinner(raceWinnerId);
                   setPaymentMethod(null);
+                  setDisputing(false);
                   setSubmitStep('winner');
                   setSubmitError('');
                 }}
               >
                 <Flag size={18} /> {match.status === 'submitted' ? 'Confirm Result' : 'Submit Final Result'}
               </Button>
+              {match.status === 'submitted' && (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  onClick={() => {
+                    setClaimP1('');
+                    setClaimP2('');
+                    setPaymentMethod(null);
+                    setDisputing(true);
+                    setSubmitStep('dispute');
+                    setSubmitError('');
+                  }}
+                >
+                  That score is wrong
+                </Button>
+              )}
               {raceSubmissionReason && (
                 <div className="text-[#F59E0B] text-xs font-[Barlow] p-3 bg-[#F59E0B]/10 rounded-lg border border-[#F59E0B]/20">
                   {raceSubmissionReason}
@@ -559,7 +618,7 @@ export default function MatchPage() {
             </GlassCard>
           )}
 
-          {match.status === 'confirmed' && (
+          {(match.status === 'confirmed' || (match.status === 'resolved' && !calledOff)) && (
             <GlassCard className="p-6 text-center">
               <div className="text-5xl mb-3">{isWinner ? '🏆' : '😤'}</div>
               <div className="font-[Bebas_Neue] text-4xl" style={{ color: isWinner ? '#22C55E' : '#EF4444' }}>
@@ -567,6 +626,15 @@ export default function MatchPage() {
               </div>
               <div className="text-[#9CA3AF] font-[Barlow] text-sm mt-2">
                 Final: {match.player1_score}–{match.player2_score}
+              </div>
+            </GlassCard>
+          )}
+
+          {calledOff && (
+            <GlassCard className="p-4 text-center">
+              <div className="font-[Barlow] font-semibold text-[#E8E2D6]">Match called off</div>
+              <div className="text-[#9CA3AF] text-sm font-[Barlow] mt-1">
+                It wasn’t played, so it doesn’t count as a win or a loss.
               </div>
             </GlassCard>
           )}
@@ -582,6 +650,32 @@ export default function MatchPage() {
         </div>
       )}
 
+      {!amInMatch && (match.status === 'confirmed' || (match.status === 'resolved' && !calledOff)) && match.winner_id && (
+        <GlassCard className="p-4 text-center">
+          <div className="font-[Bebas_Neue] text-2xl text-[#22C55E]">
+            Winner: {match.winner_id === match.player1_id ? p1Name : p2Name}
+          </div>
+          <div className="text-[#9CA3AF] font-[Barlow] text-sm mt-1">
+            Final: {match.player1_score}–{match.player2_score}
+          </div>
+        </GlassCard>
+      )}
+
+      {!amInMatch && calledOff && (
+        <GlassCard className="p-4 text-center">
+          <div className="font-[Barlow] font-semibold text-[#E8E2D6]">Match called off</div>
+          <div className="text-[#9CA3AF] text-sm font-[Barlow] mt-1">
+            It wasn’t played, so it doesn’t count as a win or a loss.
+          </div>
+        </GlassCard>
+      )}
+
+      <CommentsSection
+        targetType="match"
+        targetId={match.id}
+        title="Match Comments"
+      />
+
       {/* Submit result modal — two steps: winner then payment */}
       <AnimatePresence>
         {submitStep && (
@@ -589,7 +683,7 @@ export default function MatchPage() {
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-end justify-center p-4"
             style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)' }}
-            onClick={() => setSubmitStep(null)}
+            onClick={() => { if (!submitting) setSubmitStep(null); }}
           >
             <motion.div
               initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
@@ -623,6 +717,7 @@ export default function MatchPage() {
                       return (
                         <button
                           key={p.id}
+                          type="button"
                           disabled={!isValidWinner}
                           onClick={() => {
                             if (isValidWinner) setSubmittedWinner(p.id);
@@ -663,6 +758,44 @@ export default function MatchPage() {
                 </>
               )}
 
+              {submitStep === 'dispute' && (
+                <>
+                  <h2 className="font-[Bebas_Neue] text-2xl text-[#E8E2D6] mb-2">What Was the Score?</h2>
+                  <p className="text-[#9CA3AF] text-sm font-[Barlow] mb-5">
+                    Your opponent recorded {match.player1_score}–{match.player2_score}. Enter the score you have. An admin will see both and decide.
+                  </p>
+                  <div className="space-y-3 mb-4">
+                    {[
+                      { id: match.player1_id, name: p1Name, value: claimP1, set: setClaimP1 },
+                      { id: match.player2_id, name: p2Name, value: claimP2, set: setClaimP2 },
+                    ].map((p) => (
+                      <label key={p.id} className="flex items-center gap-3 text-[#E8E2D6] text-sm font-[Barlow] font-semibold">
+                        <span className="flex-1 min-w-0 truncate">{p.name}</span>
+                        <input
+                          aria-label={`${p.name} score`}
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={match.race_length}
+                          value={p.value}
+                          onChange={(e) => p.set(e.target.value)}
+                          className="w-20 px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-center text-base font-[Azeret_Mono] focus:outline-none focus:border-[#C62828]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {claimP1 !== '' && claimP2 !== '' && claimProblem && (
+                    <p role="alert" className="text-[#F59E0B] text-xs font-[Barlow] mb-4">{claimProblem}</p>
+                  )}
+                  <div className="flex gap-2">
+                    <Button variant="ghost" fullWidth onClick={() => setSubmitStep(null)}>Cancel</Button>
+                    <Button variant="primary" fullWidth disabled={!!claimProblem} onClick={() => setSubmitStep('payment')}>
+                      Next →
+                    </Button>
+                  </div>
+                </>
+              )}
+
               {submitStep === 'payment' && (
                 <>
                   <h2 className="font-[Bebas_Neue] text-2xl text-[#E8E2D6] mb-2">Match Fee — $5</h2>
@@ -679,51 +812,60 @@ export default function MatchPage() {
                         ? 'Payment link not configured. Use cash envelope or ask an admin.'
                         : method.helper;
                       return (
-                        <button
+                        <div
                           key={method.id}
-                          disabled={!available}
-                          onClick={() => {
-                            if (available) setPaymentMethod(method.id);
-                          }}
                           className={[
-                            'w-full flex items-center gap-3 p-4 rounded-xl border transition-all text-left',
+                            'w-full rounded-xl border transition-all',
                             selected
                               ? 'border-[#C62828] bg-[#C62828]/10'
                               : 'border-[#333] bg-[#252525]/50',
-                            !available ? 'opacity-55 cursor-not-allowed' : '',
+                            !available ? 'opacity-55' : '',
                           ].join(' ')}
                         >
-                          <Icon size={22} className="text-[#9CA3AF] shrink-0" />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">{method.label}</div>
-                            <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">{helperText}</div>
-                            {link && (
+                          <button
+                            type="button"
+                            disabled={!available}
+                            onClick={() => {
+                              if (available) setPaymentMethod(method.id);
+                            }}
+                            className={[
+                              'w-full flex items-center gap-3 p-4 text-left',
+                              !available ? 'cursor-not-allowed' : '',
+                            ].join(' ')}
+                          >
+                            <Icon size={22} className="text-[#9CA3AF] shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <div className="font-[Barlow] font-semibold text-[#E8E2D6] text-sm">{method.label}</div>
+                              <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-0.5">{helperText}</div>
+                            </div>
+                            {selected && <CheckCircle size={20} className="text-[#EF4444]" />}
+                          </button>
+                          {link && (
+                            <div className="px-4 pb-3 pl-[50px] -mt-2">
                               <a
                                 href={link}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 mt-1.5 text-[10px] uppercase tracking-wider font-[Barlow] text-[#22C55E] underline decoration-dotted"
+                                className="inline-flex items-center gap-1 py-1 text-xs uppercase tracking-wider font-[Barlow] text-[#22C55E] underline decoration-dotted"
                               >
-                                Open {method.label} <ExternalLink size={10} />
+                                Open {method.label} <ExternalLink size={12} />
                               </a>
-                            )}
-                          </div>
-                          {selected && <CheckCircle size={20} className="text-[#EF4444]" />}
-                        </button>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
                   {submitError && <p className="text-[#EF4444] text-xs font-[Barlow] mb-3">{submitError}</p>}
                   <div className="flex gap-2">
-                    <Button variant="ghost" fullWidth onClick={() => setSubmitStep('winner')}>Back</Button>
+                    <Button variant="ghost" fullWidth onClick={() => setSubmitStep(disputing ? 'dispute' : 'winner')}>Back</Button>
                     <Button
                       variant="primary" fullWidth
                       loading={submitting}
                       disabled={!paymentMethod}
                       onClick={handleSubmitResult}
                     >
-                      Submit Result
+                      {disputing ? 'Send to an Admin' : 'Submit Result'}
                     </Button>
                   </div>
                 </>

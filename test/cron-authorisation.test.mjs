@@ -33,7 +33,7 @@ test('the exact match is still tried first', () => {
 test('it does not try to verify the signature itself', () => {
   // Supabase's gateway already did, and a hand-rolled verification here would
   // be worse than none. The helper decodes only.
-  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('serve(async'));
+  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('Deno.serve(async'));
   assert.doesNotMatch(helper, /createHmac|crypto\.subtle|verify\(/);
   // The reasoning lives in the JSDoc above the helper, so assert on the file.
   assert.match(fn, /Signature is NOT checked here/);
@@ -42,7 +42,7 @@ test('it does not try to verify the signature itself', () => {
 test('a malformed token is rejected rather than throwing', () => {
   // atob and JSON.parse both throw on rubbish; an exception escaping here
   // would 500 instead of 401.
-  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('serve(async'));
+  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('Deno.serve(async'));
   assert.match(helper, /try \{/);
   assert.match(helper, /catch \{\s*return false;/);
 });
@@ -50,9 +50,26 @@ test('a malformed token is rejected rather than throwing', () => {
 test('verify_jwt is never disabled for this function', () => {
   // The claim check is only sound because the gateway verified the signature
   // first. Turning verify_jwt off makes the role claim caller-controlled and
-  // this endpoint forgeable.
+  // this endpoint forgeable. Production deploys are driven by
+  // .github/workflows/deploy-edge-functions.yml, not supabase/config.toml.
+  const deployWorkflow = readFileSync(
+    join(root, '.github/workflows/deploy-edge-functions.yml'),
+    'utf8',
+  );
+  assert.match(
+    deployWorkflow,
+    /^\s*send-match-reminder:true\s*$/m,
+    'send-match-reminder must be deployed with verify_jwt=true in deploy-edge-functions.yml',
+  );
+  assert.doesNotMatch(
+    deployWorkflow,
+    /^\s*send-match-reminder:false\s*$/m,
+    'send-match-reminder relies on gateway JWT verification; verify_jwt must stay true',
+  );
+
+  // Also guard supabase/config.toml if one is ever introduced.
   const cfg = join(root, 'supabase/config.toml');
-  if (!existsSync(cfg)) return; // no config = platform default, which is true
+  if (!existsSync(cfg)) return;
   const toml = readFileSync(cfg, 'utf8');
   const block = toml.match(/\[functions\.send-match-reminder\][\s\S]*?(?=\n\[|$)/);
   if (!block) return;

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MapPin, Calendar } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -14,7 +14,8 @@ import { EmptyState } from '../components/EmptyState';
 import { CoachTip } from '../components/CoachTip';
 import { RankingRowSkeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
-import { formatDateTime } from '../utils/time';
+import { PlayerStatusStrip } from '../components/PlayerStatusStrip';
+import { formatDateTime, getLocalDateString } from '../utils/time';
 import { isMissingSchemaObject } from '../lib/schemaGaps';
 import type { Challenge, ChallengeProposal } from '../types/database';
 
@@ -258,7 +259,7 @@ function RespondModal({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
+                min={getLocalDateString()}
                 className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
               />
             </div>
@@ -290,9 +291,9 @@ function RespondModal({
               <li>No match fee is owed.</li>
               <li>An admin can reverse this only if your rankings and stats have not changed yet.</li>
             </ul>
-            <a href="/rules" className="block py-1.5 text-xs font-[Barlow] text-[#EF4444] underline underline-offset-2">
+            <Link to="/rules" className="block py-1.5 text-xs font-[Barlow] text-[#EF4444] underline underline-offset-2">
               Read the league rules
-            </a>
+            </Link>
             <div className="flex gap-2 pt-1">
               <Button variant="ghost" fullWidth size="sm" onClick={() => setShowDeclineConfirm(false)} disabled={loading}>
                 Keep pending
@@ -340,9 +341,11 @@ function RespondModal({
             </Button>
           </div>
         )}
-        <Button variant="ghost" fullWidth size="sm" onClick={handleWash} loading={loading}>
-          We couldn't agree on a time
-        </Button>
+        {negotiating && (
+          <Button variant="ghost" fullWidth size="sm" onClick={handleWash} loading={loading}>
+            We couldn't agree on a time
+          </Button>
+        )}
       </motion.div>
     </motion.div>
   );
@@ -356,6 +359,7 @@ export default function ChallengesPage() {
   const [tab, setTab] = useState<'incoming' | 'outgoing' | 'history'>('incoming');
   const [responding, setResponding] = useState<Challenge | null>(null);
   const [actioningId, setActioningId] = useState<string | null>(null);
+  const [confirmWashId, setConfirmWashId] = useState<string | null>(null);
   const [listError, setListError] = useState('');
 
   const { data: challengesData, isLoading, isError, refetch, isRefetching } = usePlayerChallenges(player?.id);
@@ -377,15 +381,19 @@ export default function ChallengesPage() {
 
   // 'accepted' means the two are still agreeing on when and where, so a
   // challenge sits in Incoming while the reply is owed by this player.
-  const incoming = challenges.filter((c) => c.challenged_id === player?.id && ['pending', 'accepted'].includes(c.status));
+  // Every status has to land in one of these three. 'scheduled' was in outgoing
+  // only, so agreeing a time made the challenge vanish for the player who had
+  // been challenged, and 'resolved' was in none of them.
+  const incoming = challenges.filter((c) => c.challenged_id === player?.id && ['pending', 'accepted', 'scheduled'].includes(c.status));
   const outgoing = challenges.filter((c) => c.challenger_id === player?.id && ['pending', 'accepted', 'scheduled'].includes(c.status));
-  const history  = challenges.filter((c) => ['confirmed', 'declined', 'expired', 'forfeited', 'cancelled', 'in_progress', 'submitted'].includes(c.status));
+  const history  = challenges.filter((c) => ['confirmed', 'declined', 'expired', 'forfeited', 'cancelled', 'in_progress', 'submitted', 'disputed', 'resolved'].includes(c.status));
 
   const statusBadge = (status: string): 'pending' | 'win' | 'loss' | 'default' => {
     const map: Record<string, 'pending' | 'win' | 'loss' | 'default'> = {
       pending: 'pending', accepted: 'win', scheduled: 'pending',
       declined: 'loss', expired: 'default', forfeited: 'loss', cancelled: 'default',
       confirmed: 'win', in_progress: 'pending', submitted: 'pending',
+      disputed: 'loss', resolved: 'default',
     };
     return map[status] ?? 'default';
   };
@@ -393,7 +401,9 @@ export default function ChallengesPage() {
   const handleSuccess = () => {
     setResponding(null);
     qc.invalidateQueries({ queryKey: ['challenges'] });
+    qc.invalidateQueries({ queryKey: ['challenge-proposals'] });
     qc.invalidateQueries({ queryKey: ['matches'] });
+    qc.invalidateQueries({ queryKey: ['player-status'] });
   };
 
   const callFn = async (body: object) => {
@@ -407,6 +417,8 @@ export default function ChallengesPage() {
     const json = await res.json().catch(() => ({})) as { error?: string };
     if (!res.ok || json.error) throw new Error(json.error ?? 'Something went wrong. Please try again.');
     qc.invalidateQueries({ queryKey: ['challenges'] });
+    qc.invalidateQueries({ queryKey: ['challenge-proposals'] });
+    qc.invalidateQueries({ queryKey: ['player-status'] });
   };
 
   const runChallengeAction = async (challengeId: string, action: 'cancel' | 'wash') => {
@@ -427,7 +439,15 @@ export default function ChallengesPage() {
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4">
-      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-5">Challenges</h1>
+      <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-3">Challenges</h1>
+
+      {player && (
+        <PlayerStatusStrip
+          playerId={player.id}
+          lockInRight={rankings.find((r) => r.player.id === player.id)?.player.lock_in_right ?? player.lock_in_right}
+          className="mb-4"
+        />
+      )}
 
       {listError && (
         <div className="mb-4 p-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/5">
@@ -568,17 +588,57 @@ export default function ChallengesPage() {
                       )}
                       {(c.status === 'scheduled' || c.status === 'in_progress') && (
                         <>
-                          <Button variant="secondary" size="sm" onClick={() => navigate(`/match/${c.id}`)}>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/match/${c.id}`);
+                            }}
+                          >
                             View Match
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={actioningId === c.id}
-                            onClick={() => runChallengeAction(c.id, 'wash')}
-                          >
-                            Couldn't agree
-                          </Button>
+                          {c.status === 'scheduled' && (
+                            confirmWashId === c.id ? (
+                              <div className="flex flex-col gap-1" onClick={(e) => e.stopPropagation()}>
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  loading={actioningId === c.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmWashId(null);
+                                    runChallengeAction(c.id, 'wash');
+                                  }}
+                                >
+                                  Confirm wash
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={actioningId === c.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmWashId(null);
+                                  }}
+                                >
+                                  Keep match
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                loading={actioningId === c.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmWashId(c.id);
+                                }}
+                              >
+                                Couldn't agree
+                              </Button>
+                            )
+                          )}
                         </>
                       )}
                     </div>

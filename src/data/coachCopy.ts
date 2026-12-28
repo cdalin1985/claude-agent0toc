@@ -16,8 +16,8 @@ export const COACH_COPY = {
     body: 'After a loss, you must wait 24 hours before challenging up again. Defend your spot or wait it out. Wins let you challenge up immediately.',
   },
   'race.min': {
-    title: 'Race to at least 6',
-    body: 'The minimum race length is 6 games. There\'s no maximum as long as both players agree. The challenger picks the game and race length.',
+    title: 'Race to at least 5',
+    body: 'The minimum race length is 5 games. There\'s no maximum as long as both players agree. The challenger picks the game and race length.',
   },
   'rank1.obligation': {
     title: 'Rank #1 obligation',

@@ -7,6 +7,7 @@ const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 
 const migration = read('supabase', 'migrations', '20260807150000_venue_stats_profile_and_preferences.sql');
+const confirmMigration = read('supabase', 'migrations', '20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase', 'functions', 'submit-result', 'index.ts');
 const sharedPush = read('supabase', 'functions', '_shared', 'sendPush.ts');
 const createChallenge = read('supabase', 'functions', 'create-challenge', 'index.ts');
@@ -28,9 +29,10 @@ test('preferences are enforced by a trigger, not by each send site remembering',
 test('push and the in-app trigger ask the same question', () => {
   // Otherwise a muted category could be silent in the app and still buzz a phone.
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.player_accepts_notification\(p_player_id UUID, p_type TEXT\)/i);
-  for (const [name, source] of Object.entries({ sharedPush, createChallenge, submitResult })) {
-    assert.match(source, /player_accepts_notification/, `${name} does not consult the shared preference check`);
-    assert.match(source, /push_enabled/, `${name} does not honour the master push switch`);
+  assert.match(sharedPush, /player_accepts_notification/, 'sharedPush does not consult the shared preference check');
+  assert.match(sharedPush, /push_enabled/, 'sharedPush does not honour the master push switch');
+  for (const [name, source] of Object.entries({ createChallenge, submitResult })) {
+    assert.match(source, /import \{ sendPush \} from '\.\.\/_shared\/sendPush\.ts';/, `${name} must import shared sendPush instead of duplicating it`);
   }
 });
 
@@ -101,13 +103,14 @@ test('the backfill computes streaks in completion order, not row order', () => {
 });
 
 test('both stats tables are maintained by one implementation', () => {
-  // Two near-identical blocks drift the first time someone fixes a streak bug
-  // in only one of them.
-  assert.match(submitResult, /async function updateSplitStats\(/);
-  assert.match(submitResult, /updateSplitStats\(supabase, 'player_discipline_stats', 'discipline', match\.discipline, participants, match\.race_length\)/);
-  assert.match(submitResult, /updateSplitStats\(supabase, 'player_venue_stats', 'venue', match\.venue, participants, match\.race_length\)/);
+  // All stats move inside confirm_match_result, in the same transaction as the
+  // result. A second writer in the edge function would double-count.
+  for (const table of ['player_season_stats', 'player_discipline_stats', 'player_venue_stats']) {
+    assert.match(confirmMigration, new RegExp(`UPDATE public\\.${table}`));
+    assert.doesNotMatch(submitResult, new RegExp(table));
+  }
   // A null venue must not create a stats bucket named "null".
-  assert.match(submitResult, /if \(match\.venue\) \{/);
+  assert.match(confirmMigration, /IF v_match\.venue IS NOT NULL THEN/);
 });
 
 test('players cannot write their own stats', () => {

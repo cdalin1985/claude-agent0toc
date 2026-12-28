@@ -89,7 +89,9 @@ export default function TreasuryPage() {
             className="font-[Azeret_Mono] font-bold text-base"
             style={{ color: (summary?.balance_cents ?? 0) >= 0 ? '#E8E2D6' : '#EF4444' }}
           >
-            {formatCents(Math.abs(summary?.balance_cents ?? 0))}
+            {(summary?.balance_cents ?? 0) < 0
+              ? `-${formatCents(Math.abs(summary?.balance_cents ?? 0))}`
+              : formatCents(summary?.balance_cents ?? 0)}
           </div>
           <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1">Balance</div>
         </GlassCard>

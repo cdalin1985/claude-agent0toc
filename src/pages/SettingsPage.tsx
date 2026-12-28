@@ -1,20 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
-import { LogOut, User, Volume2, VolumeX, Shield, Bell, BellOff, FileText, Camera, X, Swords, Clock, Trophy } from 'lucide-react';
+import { LogOut, User, Shield, Bell, BellOff, FileText, Camera, X, Swords, Clock, Trophy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { failureMessage } from '../lib/humanError';
 import { useAuthStore } from '../stores/authStore';
-import { useUIStore } from '../stores/uiStore';
 import { useRankings } from '../hooks/useRankings';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useLeagueSettings, venuesFrom } from '../hooks/useLeagueSettings';
 import { Avatar } from '../components/Avatar';
 import { GlassCard } from '../components/GlassCard';
 import { Button } from '../components/Button';
+import { ThemeSettingsCard } from '../components/ThemeSettingsCard';
 import type { PlayerPreferences } from '../types/database';
 import { isMissingSchemaObject, onlyExistingColumns } from '../lib/schemaGaps';
+import {
+  GUEST_PRIVACY_NOTICE,
+  validateGuestUsername,
+  isDuplicateUsernameError,
+} from '../lib/guestUsername';
 
 const DISCIPLINES = ['8 Ball', '9 Ball', '10 Ball'] as const;
 
@@ -84,9 +89,21 @@ function ToggleRow({
 
 export default function SettingsPage() {
   const navigate  = useNavigate();
-  const { profile, player, setPlayer, reset } = useAuthStore();
-  const { soundEnabled, setSoundEnabled } = useUIStore();
-  const { supported: pushSupported, subscribed: pushSubscribed, permission: pushPermission, loading: pushLoading, subscribe: pushSubscribe, unsubscribe: pushUnsubscribe } = usePushNotifications();
+  const { profile, player, setProfile, setPlayer, reset } = useAuthStore();
+  const [guestUsernameDraft, setGuestUsernameDraft] = useState<string | null>(null);
+  const guestUsername = guestUsernameDraft ?? profile?.username ?? '';
+  const [guestUsernameSaving, setGuestUsernameSaving] = useState(false);
+  const [guestUsernameError, setGuestUsernameError] = useState('');
+  const [guestUsernameSaved, setGuestUsernameSaved] = useState(false);
+  const {
+    supported: pushSupported,
+    subscribed: pushSubscribed,
+    permission: pushPermission,
+    loading: pushLoading,
+    error: pushError,
+    subscribe: pushSubscribe,
+    unsubscribe: pushUnsubscribe,
+  } = usePushNotifications();
   const [testingPush, setTestingPush]     = useState(false);
   const [pushTestResult, setPushTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -136,7 +153,7 @@ export default function SettingsPage() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc('push_delivery_status');
       if (error) throw error;
-      return data ?? {};
+      return (data as { reminders_can_push?: boolean } | null) ?? {};
     },
   });
   // Absent or still loading is treated as "fine": a failed status read must not
@@ -182,7 +199,7 @@ export default function SettingsPage() {
     // select('*') rather than naming the new columns: naming one the database
     // does not have yet 400s the whole request and takes bio and preferred
     // discipline down with it, which is exactly what broke live on 2026-08-10.
-    supabase.from('players')
+    supabase.from('players_public')
       .select('*')
       .eq('id', playerId).single()
       .then(({ data }) => {
@@ -222,14 +239,20 @@ export default function SettingsPage() {
    * thumb, and reverted with an explanation if the write fails — a toggle that
    * silently springs back is the worst version of this.
    */
-  const setPreference = async (key: keyof PlayerPreferences, value: boolean) => {
+  type BooleanPreferenceKey = Exclude<keyof PlayerPreferences, 'player_id' | 'updated_at'>;
+
+  const setPreference = async (key: BooleanPreferenceKey, value: boolean) => {
     if (!player || !prefs) return;
     const previous = prefs;
     setPrefs({ ...prefs, [key]: value });
     setPrefsError('');
+    const update: Partial<Omit<PlayerPreferences, 'player_id'>> = {
+      [key]: value,
+      updated_at: new Date().toISOString(),
+    };
     const { error } = await supabase
       .from('player_preferences')
-      .update({ [key]: value, updated_at: new Date().toISOString() })
+      .update(update)
       .eq('player_id', player.id);
     if (error) {
       setPrefs(previous);
@@ -295,7 +318,7 @@ export default function SettingsPage() {
     const { data: { publicUrl } } = supabase.storage.from('banners').getPublicUrl(path);
     const { error: saveErr } = await supabase.from('players').update({ banner_url: publicUrl }).eq('id', player.id);
     if (saveErr) { setBannerError(failureMessage("Uploaded, but could not save it", saveErr.message)); setBannerSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setBannerSaving(false);
   };
@@ -306,7 +329,7 @@ export default function SettingsPage() {
     setBannerError('');
     const { error } = await supabase.from('players').update({ banner_url: null }).eq('id', player.id);
     if (error) { setBannerError(failureMessage("Could not remove that banner", error.message)); setBannerSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setBannerSaving(false);
   };
@@ -333,7 +356,7 @@ export default function SettingsPage() {
     const { error: saveErr } = await supabase.from('players').update({ avatar_url: icon }).eq('id', player.id);
     if (saveErr) { setAvatarError(failureMessage("Could not save that icon", saveErr.message)); setAvatarSaving(false); return; }
     // Refresh player in store
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
     setShowIconPicker(false);
@@ -354,7 +377,7 @@ export default function SettingsPage() {
     // the player watched their new photo silently revert with no explanation.
     const { error: saveErr } = await supabase.from('players').update({ avatar_url: publicUrl }).eq('id', player.id);
     if (saveErr) { setAvatarError(failureMessage("Uploaded, but could not save it", saveErr.message)); setAvatarSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
     setShowIconPicker(false);
@@ -366,9 +389,44 @@ export default function SettingsPage() {
     setAvatarError('');
     const { error } = await supabase.from('players').update({ avatar_url: null }).eq('id', player.id);
     if (error) { setAvatarError(failureMessage("Could not remove that photo", error.message)); setAvatarSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
+  };
+
+  const handleSaveGuestUsername = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    const problem = validateGuestUsername(guestUsername);
+    if (problem) {
+      setGuestUsernameError(problem);
+      return;
+    }
+    const trimmed = guestUsername.trim();
+    setGuestUsernameSaving(true);
+    setGuestUsernameError('');
+    setGuestUsernameSaved(false);
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ username: trimmed, display_name: trimmed })
+      .eq('id', profile.id)
+      .select('*')
+      .maybeSingle();
+    setGuestUsernameSaving(false);
+    if (error) {
+      setGuestUsernameError(
+        isDuplicateUsernameError(error)
+          ? 'That username is already taken. Try another one.'
+          : failureMessage("Couldn't save your guest username", error.message),
+      );
+      return;
+    }
+    if (data) {
+      setProfile(data);
+      setGuestUsernameDraft(null);
+    }
+    setGuestUsernameSaved(true);
+    setTimeout(() => setGuestUsernameSaved(false), 2500);
   };
 
   const handleSignOut = async () => {
@@ -377,6 +435,82 @@ export default function SettingsPage() {
     reset();
     navigate('/login', { replace: true });
   };
+
+  if (profile?.role === 'guest') {
+    return (
+      <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">
+        <h1 className="font-[Bebas_Neue] text-5xl tracking-wide text-[#E8E2D6] mb-2">Settings</h1>
+
+        <GlassCard className="p-5 space-y-4">
+          <div>
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">Guest Account</h2>
+            <p className="text-[#9CA3AF] text-sm font-[Barlow] mt-1">{profile.email}</p>
+          </div>
+
+          <div
+            role="note"
+            className="p-3 rounded-lg bg-[#1A1A1A] border border-white/10 text-xs font-[Barlow] text-[#D4D4D8] leading-relaxed"
+          >
+            {GUEST_PRIVACY_NOTICE}
+          </div>
+
+          <form onSubmit={handleSaveGuestUsername} className="space-y-3">
+            <div>
+              <label
+                htmlFor="settings-guest-username"
+                className="block text-[#9CA3AF] text-xs font-[Barlow] uppercase tracking-wider mb-1.5"
+              >
+                Public Guest Username
+              </label>
+              <input
+                id="settings-guest-username"
+                type="text"
+                maxLength={24}
+                value={guestUsername}
+                onChange={(e) => {
+                  setGuestUsernameDraft(e.target.value);
+                  setGuestUsernameError('');
+                  setGuestUsernameSaved(false);
+                }}
+                placeholder="e.g. RailBird406"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+              />
+            </div>
+
+            {guestUsernameError && (
+              <p role="alert" className="text-[#EF4444] text-xs font-[Barlow]">
+                {guestUsernameError}
+              </p>
+            )}
+            {guestUsernameSaved && (
+              <p className="text-[#22C55E] text-xs font-[Barlow]">
+                Guest username saved.
+              </p>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              loading={guestUsernameSaving}
+              disabled={!guestUsername.trim()}
+            >
+              Save Username
+            </Button>
+          </form>
+        </GlassCard>
+
+        <Button
+          variant="ghost"
+          fullWidth
+          loading={signingOut}
+          onClick={handleSignOut}
+        >
+          <LogOut size={16} /> Sign Out
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">
@@ -679,26 +813,26 @@ export default function SettingsPage() {
         </motion.div>
       )}
 
+      {/* Appearance & Theme */}
+      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06 }}>
+        <ThemeSettingsCard />
+      </motion.div>
+
       {/* Preferences */}
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
         <GlassCard className="p-5">
-          <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-4">Preferences</h2>
+          <h2 className="font-[Bebas_Neue] text-xl text-[#E8E2D6] mb-3">Device Notifications</h2>
 
-          <div className="flex items-center justify-between py-3 border-b border-white/5">
-            <div className="flex items-center gap-3">
-              {soundEnabled ? <Volume2 size={18} className="text-[#9CA3AF]" /> : <VolumeX size={18} className="text-[#9CA3AF]" />}
-              <div>
-                <div className="font-[Barlow] font-medium text-[#E8E2D6] text-sm">Sound Effects</div>
-                <div className="text-[#9CA3AF] text-xs font-[Barlow]">UI sounds and celebrations</div>
-              </div>
+          {!pushSupported && (
+            <div className="flex items-start gap-3 py-2 text-xs font-[Barlow] text-[#9CA3AF]">
+              <BellOff size={18} aria-hidden="true" className="text-[#9CA3AF] shrink-0 mt-0.5" />
+              <p>
+                Push notifications aren&rsquo;t available in this browser tab. On iPhone, open{' '}
+                <span className="text-[#E8E2D6]">toc.monster</span> in Safari, tap{' '}
+                <strong className="text-[#E8E2D6]">Share → Add to Home Screen</strong>, and open the installed app to enable phone alerts.
+              </p>
             </div>
-            <button
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`w-12 h-6 rounded-full transition-colors relative ${soundEnabled ? 'bg-[#C62828]' : 'bg-[#333]'}`}
-            >
-              <div className={`w-5 h-5 rounded-full bg-white absolute top-0.5 transition-transform ${soundEnabled ? 'translate-x-6' : 'translate-x-0.5'}`} />
-            </button>
-          </div>
+          )}
 
           {pushSupported && (
             <div className="flex items-center justify-between py-3">
@@ -718,9 +852,18 @@ export default function SettingsPage() {
                       Match reminders show in the app but won&rsquo;t buzz your phone yet.
                     </div>
                   )}
+                  {pushError && (
+                    <div role="alert" className="text-[#EF4444] text-xs font-[Barlow] mt-1 max-w-[15rem]">
+                      {pushError}
+                    </div>
+                  )}
                 </div>
               </div>
               <button
+                type="button"
+                role="switch"
+                aria-checked={pushSubscribed}
+                aria-label="Push Notifications"
                 onClick={pushSubscribed ? pushUnsubscribe : pushSubscribe}
                 disabled={pushLoading || pushPermission === 'denied'}
                 className={`w-12 h-6 rounded-full transition-colors relative disabled:opacity-40 ${pushSubscribed ? 'bg-[#C62828]' : 'bg-[#333]'}`}
@@ -842,7 +985,7 @@ export default function SettingsPage() {
                     left in place, so putting the row back is a one-line change
                     the day something actually sends activity pushes. */}
                 <ToggleRow
-                  icon={<BellOff size={18} />}
+                  icon={prefs.push_enabled ? <Bell size={18} /> : <BellOff size={18} />}
                   title="Send to My Phone"
                   description="Master switch for push notifications"
                   checked={prefs.push_enabled}

@@ -1,10 +1,10 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
+import { corsHeadersFor } from '../_shared/cors.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const TREASURY_ENTRY_TYPES = ['credit', 'debit', 'correction', 'reversal'];
 
-serve(async (req) => {
+Deno.serve(async (req) => {
+  const cors = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
@@ -50,44 +50,22 @@ serve(async (req) => {
       }
     }
 
-    const { data: entry, error } = await supabase.from('treasury_ledger').insert({
-      entry_type,
-      amount_cents,
-      description: description.trim(),
-      created_by: user.id,
-      reversed_entry_id: reversed_entry_id ?? null,
-    }).select().single();
-
-    if (error) throw error;
-
-    const { error: auditError } = await supabase.from('audit_events').insert({
-      actor_profile_id: user.id,
-      action: 'treasury_entry',
-      target_type: 'treasury_ledger',
-      target_id: entry.id,
-      detail: { entry_type, amount_cents, description: description.trim() },
+    const { data: entryId, error } = await supabase.rpc('record_treasury_entry', {
+      p_actor_profile_id: user.id,
+      p_entry_type: entry_type,
+      p_amount_cents: amount_cents,
+      p_description: description.trim(),
+      p_reversed_entry_id: reversed_entry_id ?? null,
     });
-    if (auditError) throw auditError;
 
-    const eventType =
-      entry_type === 'reversal' ? 'treasury_entry_reversed' :
-      entry_type === 'correction' ? 'treasury_entry_corrected' :
-      entry_type === 'debit' ? 'treasury_entry_debit' :
-      'treasury_entry_credit';
-    const dollars = `$${(Math.abs(amount_cents) / 100).toFixed(2)}`;
-    const verb =
-      entry_type === 'credit' ? `added ${dollars} credit` :
-      entry_type === 'debit' ? `recorded ${dollars} debit` :
-      entry_type === 'correction' ? `posted a ${dollars} correction` :
-      `reversed an entry (${dollars})`;
-    const { error: activityError } = await supabase.from('activity_feed').insert({
-      event_type: eventType,
-      headline: `Admin ${verb} to league treasury · ${description.trim()}`,
-      detail: reversed_entry_id ? `Reverses entry ${String(reversed_entry_id).slice(0, 8)}` : null,
-    });
-    if (activityError) throw activityError;
+    if (error) {
+      if ((error as { code?: string }).code === 'P0002') {
+        return new Response(JSON.stringify({ error: 'Entry to reverse was not found.' }), { status: 404, headers: cors });
+      }
+      throw error;
+    }
 
-    return new Response(JSON.stringify({ entry_id: entry.id }), { headers: { ...cors, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ entry_id: entryId }), { headers: { ...cors, 'Content-Type': 'application/json' } });
   } catch (e) {
     // Postgres errors carry constraint, column and table names. Log the real
     // one for us; return something a player can act on.
