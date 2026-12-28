@@ -388,6 +388,8 @@ export interface Database {
           push_enabled: boolean;
           show_stats_publicly: boolean;
           show_profile_details: boolean;
+          theme_name: string | null;
+          custom_theme_colors: Record<string, unknown>;
           updated_at: string;
         };
         // Rows are created by a trigger, one per player, so the client never

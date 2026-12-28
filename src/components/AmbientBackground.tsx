@@ -40,7 +40,7 @@ export const AmbientBackground: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden>
+    <div className="toc-ambient-bg fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden>
 
       {/* Pool felt diagonal texture */}
       <div

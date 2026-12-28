@@ -26,7 +26,7 @@ const migrationName = readdirSync(join(root, 'supabase/migrations'))
   .sort()
   .pop();
 const migration = read(`supabase/migrations/${migrationName}`);
-const admin = read('src/pages/AdminPage.tsx');
+const admin = read('src/components/admin/SettingsTab.tsx');
 const settings = read('src/pages/SettingsPage.tsx');
 const definerAssert = read('supabase/tests/migrations/04_definer_privileges_assert.sql');
 

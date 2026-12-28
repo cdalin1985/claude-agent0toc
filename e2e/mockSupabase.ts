@@ -18,6 +18,7 @@ export interface MockState {
   matches: Array<Record<string, unknown>>;
   createdChallenges: Array<Record<string, unknown>>;
   scoreUpdates: Array<Record<string, unknown>>;
+  themePrefUpdates: Array<Record<string, unknown>>;
 }
 
 const NOW_ISO = new Date().toISOString();
@@ -207,6 +208,7 @@ export async function setupMockSupabase(
     ],
     createdChallenges: [],
     scoreUpdates: [],
+    themePrefUpdates: [],
   };
 
   if (user) {
@@ -373,7 +375,29 @@ export async function setupMockSupabase(
         return fulfillJson(route, single ? (rows[0] ?? null) : rows);
       }
 
-      // Default empty response for auxiliary tables (notifications, challenges, cooldowns, preferences, etc.)
+      if (table === 'player_preferences') {
+        if (method === 'PATCH') {
+          const payload = req.postDataJSON() as Record<string, unknown>;
+          state.themePrefUpdates.push(payload);
+          return fulfillJson(route, single ? payload : [payload]);
+        }
+        const emptyPrefs = {
+          player_id: extractEqFilter(url, 'player_id') ?? 'p1',
+          notify_challenges: true,
+          notify_reminders: true,
+          notify_results: true,
+          notify_activity: true,
+          push_enabled: true,
+          show_stats_publicly: true,
+          show_profile_details: true,
+          theme_name: null,
+          custom_theme_colors: {},
+          updated_at: NOW_ISO,
+        };
+        return fulfillJson(route, single ? emptyPrefs : [emptyPrefs]);
+      }
+
+      // Default empty response for auxiliary tables (notifications, challenges, cooldowns, etc.)
       return fulfillJson(route, single ? null : []);
     }
 

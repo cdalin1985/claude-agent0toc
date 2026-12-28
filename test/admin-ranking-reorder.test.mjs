@@ -11,7 +11,7 @@ const root = process.cwd();
 const read = (path) => readFileSync(join(root, path), 'utf8');
 
 const migration = read('supabase/migrations/20260825130000_admin_reorder_rankings.sql');
-const adminPage = read('src/pages/AdminPage.tsx');
+const adminPage = read('src/components/admin/RankingsTab.tsx');
 const rankingsTab = adminPage.slice(
   adminPage.indexOf('function RankingsTab'),
   adminPage.indexOf('function PlayersTab'),

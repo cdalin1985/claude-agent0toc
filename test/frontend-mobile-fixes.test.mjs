@@ -70,8 +70,9 @@ test('ClaimPage offers a Sign out escape hatch', () => {
 
 test('AdminPage uses Navigate component and formatTimeUntil for challenge expiry', () => {
   const src = read('src/pages/AdminPage.tsx');
+  const challenges = read('src/components/admin/ChallengesTab.tsx');
   assert.match(src, /return <Navigate to="\/" replace \/>/, 'AdminPage must not call navigate() during render');
-  assert.match(src, /Expires \{formatTimeUntil\(c\.expires_at\)\}/, 'AdminPage must format future expires_at with formatTimeUntil');
+  assert.match(challenges, /Expires \{formatTimeUntil\(c\.expires_at\)\}/, 'ChallengesTab must format future expires_at with formatTimeUntil');
 });
 
 test('usePushNotifications checks database errors instead of silently ignoring them', () => {

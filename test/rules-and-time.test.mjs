@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ const createChallenge = read('supabase', 'functions', 'create-challenge', 'index
 const respondToChallenge = read('supabase', 'functions', 'respond-to-challenge', 'index.ts');
 const databaseTypes = read('src', 'types', 'database.ts');
 const rulesPage = read('src', 'pages', 'RulesPage.tsx');
-const adminPage = read('src', 'pages', 'AdminPage.tsx');
+const adminPage = readAdminSources();
 
 // --- README rule: a winner who climbs also cools down -----------------------
 

@@ -10,15 +10,8 @@ import { Badge } from '../components/Badge';
 import { RankingRowSkeleton } from '../components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { QueryError } from '../components/QueryError';
+import { canChallenge } from '../lib/challengeRules';
 import type { RankedPlayer } from '../types/database';
-
-function canChallenge(myPos: number, theirPos: number, isFirstChallenge: boolean): boolean {
-  if (myPos === theirPos) return false;
-  if (myPos === 1) return true; // #1 can challenge anyone (top-5 obligation)
-  if (myPos <= 10) return Math.abs(myPos - theirPos) <= 5; // top-10: ±5 in either direction
-  if (isFirstChallenge) return theirPos < myPos && (myPos - theirPos) <= 10;
-  return theirPos < myPos && (myPos - theirPos) <= 5;
-}
 
 function RankCard({
   rp,
