@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { List, SignIn } from '@phosphor-icons/react';
+import { Menu, LogIn } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { pageNameFor } from '../lib/pageTitles';
 import { useAuthStore } from '../stores/authStore';
@@ -62,7 +62,7 @@ export function TopHeader({ onMenuToggle, isMenuOpen }: TopHeaderProps) {
                 border: '1px solid color-mix(in srgb, var(--color-accent-primary) 40%, transparent)',
               }}
             >
-              <SignIn size={15} weight="bold" aria-hidden="true" />
+              <LogIn size={15} strokeWidth={2.25} aria-hidden="true" />
               Sign In
             </button>
           )}
@@ -81,7 +81,7 @@ export function TopHeader({ onMenuToggle, isMenuOpen }: TopHeaderProps) {
               animate={{ rotate: isMenuOpen ? 90 : 0 }}
               transition={{ duration: 0.2 }}
             >
-              <List size={24} weight="bold" style={{ color: 'var(--color-text-secondary)' }} />
+              <Menu size={24} strokeWidth={2.25} style={{ color: 'var(--color-text-secondary)' }} />
             </motion.div>
           </motion.button>
         </div>
