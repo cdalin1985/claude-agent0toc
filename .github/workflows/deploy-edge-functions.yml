@@ -112,6 +112,7 @@ jobs:
           claim-player:true
           create-challenge:true
           manage-treasury:true
+          promote-guest:true
           rank1-compliance:true
           release-claim:true
           report-no-show:true

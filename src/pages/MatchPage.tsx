@@ -11,6 +11,7 @@ import {
   Send,
   Undo2,
   ExternalLink,
+  CalendarPlus,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
@@ -26,6 +27,7 @@ import { CoachTip } from '../components/CoachTip';
 import { CommentsSection } from '../components/CommentsSection';
 import { formatDateTime } from '../utils/time';
 import { isCalledOff, scoreClaimProblem } from '../lib/matchOutcome';
+import { downloadMatchIcs } from '../lib/ics';
 import type { Match } from '../types/database';
 import {
   PAYMENT_METHODS,
@@ -480,6 +482,28 @@ export default function MatchPage() {
         <div className="text-[#9CA3AF] text-xs font-[Barlow] mt-1">
           {formatDateTime(match.scheduled_at)} @ {match.venue}
         </div>
+        {match.status === 'scheduled' && match.scheduled_at && (
+          <div className="mt-3 flex justify-center">
+            <button
+              type="button"
+              onClick={() =>
+                downloadMatchIcs({
+                  id: match.id,
+                  player1Name: p1Name,
+                  player2Name: p2Name,
+                  discipline: match.discipline,
+                  raceLength: match.race_length,
+                  venue: match.venue,
+                  scheduledAt: match.scheduled_at,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-[Barlow] font-medium bg-[#252525]/80 text-[#E8E2D6] border border-[#333] hover:border-[#C62828]/50 transition-colors"
+            >
+              <CalendarPlus size={14} aria-hidden="true" />
+              Add to Calendar (.ics)
+            </button>
+          </div>
+        )}
       </div>
 
       <TableSideScoreboard

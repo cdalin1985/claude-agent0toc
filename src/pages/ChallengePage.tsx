@@ -13,6 +13,7 @@ import { InactivePlayerBanner } from '../components/InactivePlayerBanner';
 import { CoachTip } from '../components/CoachTip';
 import { EmptyState } from '../components/EmptyState';
 import { QueryError } from '../components/QueryError';
+import { HeadToHeadStrip } from '../components/HeadToHeadStrip';
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
 
@@ -191,6 +192,18 @@ export default function ChallengePage() {
         <div className="ml-auto text-2xl font-[Bebas_Neue] text-[#9CA3AF]">VS</div>
         {myRanking && <PoolBall position={myRanking.ranking.position} size={44} />}
       </GlassCard>
+
+      {player && target && player.id !== target.player.id && (
+        <HeadToHeadStrip
+          myPlayerId={player.id}
+          opponentId={target.player.id}
+          opponentName={target.player.full_name}
+          myRank={myRanking?.ranking.position}
+          opponentRank={target.ranking.position}
+          compact
+          className="mb-5"
+        />
+      )}
 
       <div className="space-y-5">
         {/* Discipline */}
