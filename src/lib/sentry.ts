@@ -2,6 +2,13 @@ import * as Sentry from '@sentry/react';
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
+export function resolveSentryRelease(): string | undefined {
+  const fromEnv = (import.meta.env.VITE_SENTRY_RELEASE as string | undefined)?.trim();
+  if (fromEnv) return fromEnv;
+  const fromBuild = typeof __APP_RELEASE__ === 'string' ? __APP_RELEASE__.trim() : '';
+  return fromBuild || undefined;
+}
+
 /**
  * Initialize Sentry error monitoring.
  * No-ops when VITE_SENTRY_DSN is not set (local dev, preview builds),
@@ -12,8 +19,27 @@ export function initSentry(): void {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
+    release: resolveSentryRelease(),
     sendDefaultPii: false,
   });
+}
+
+/**
+ * Attach an anonymized user ID + role tag to Sentry scope.
+ * Never attaches email, username, IP address, or display name so
+ * `sendDefaultPii: false` guarantees hold end to end.
+ */
+export function setSentryUserContext(
+  user: { id: string; role?: string | null } | null,
+): void {
+  if (!dsn) return;
+  if (!user) {
+    Sentry.setUser(null);
+    Sentry.setTag('user_role', 'anonymous');
+    return;
+  }
+  Sentry.setUser({ id: user.id });
+  Sentry.setTag('user_role', user.role || 'authenticated');
 }
 
 /**

@@ -97,7 +97,7 @@ single list whichever game was played. Stats are kept per discipline; the rankin
 
 ## Race
 
-- **Minimum race to six.** No maximum, if it is agreed upon.
+- **Minimum race to five.** No maximum, if it is agreed upon.
 - **Winner breaks**, unless agreed upon to alternate.
 
 ## Match Fee
@@ -186,13 +186,13 @@ These rules are checked server-side, so they hold whether or not you go through 
 | First challenge up to 10 spots | Yes |
 | Then up to 5 spots; top 10 up or down 5 | Yes |
 | #1 may challenge anyone | Yes |
-| #1 plays top 5 twice per 30 days, or drops to #10 | Yes, checked twice daily |
+| #1 plays top 5 twice per 30 days, or drops to #10 | Yes, checked twice daily — unless a super admin pauses it in Admin → Rank #1, because it only counts matches recorded in the app |
 | Play your first challenger before any other | Yes — one live challenge per player, each direction |
 | Respond within 48 hours | Yes, swept every 15 minutes |
 | Match played within 10 days of acceptance | Yes, swept daily; overdue is ruled a wash |
 | Two challenges per week | Yes — washes and expiries are refunded |
 | Challenger picks game and race | Yes |
-| Minimum race 6, no maximum | Yes |
+| Minimum race 5, no maximum | Yes |
 | Approved venues only | Yes |
 | Declining hands over the spot | Yes, recorded as a forfeit |
 | 24-hour wait after a loss, or after climbing | Yes — you may still challenge down |

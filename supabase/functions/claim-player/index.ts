@@ -1,12 +1,8 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
+import { corsHeadersFor } from '../_shared/cors.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-serve(async (req) => {
+Deno.serve(async (req) => {
+  const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
@@ -23,6 +19,19 @@ serve(async (req) => {
 
     const { player_id } = await req.json();
     if (!player_id) return new Response(JSON.stringify({ error: 'player_id required' }), { status: 400, headers: corsHeaders });
+
+    // Guest accounts are read-only visitors and cannot claim a roster spot.
+    const { data: callerProfile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (callerProfile?.role === 'guest') {
+      return new Response(
+        JSON.stringify({ error: 'Guest accounts are read-only and cannot claim a league profile.' }),
+        { status: 403, headers: corsHeaders },
+      );
+    }
 
     // Check user hasn't already claimed
     const { data: existingPlayer } = await supabase
@@ -76,7 +85,7 @@ serve(async (req) => {
     const signedInEmail = (user.email ?? '').trim().toLowerCase();
     const isPinned = Boolean(rosterRow?.email);
 
-    if (isPinned && (!signedInEmail || signedInEmail !== rosterRow.email)) {
+    if (isPinned && (!signedInEmail || signedInEmail !== rosterRow?.email)) {
       // Deliberately does not say which address is on file. Telling an
       // unrecognised caller "we expected dave@..." hands out a member's email
       // to anyone who can guess a name off the public ladder.

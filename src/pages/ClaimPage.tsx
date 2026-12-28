@@ -28,7 +28,7 @@ export default function ClaimPage() {
     queryKey: ['unclaimed-players'],
     queryFn: async () => {
       const [playersRes, rankingsRes, metricsRes, claimedRes] = await Promise.all([
-        supabase.from('players').select('*').is('profile_id', null).eq('is_active', true).order('full_name'),
+        supabase.from('players_public').select('*').is('profile_id', null).eq('is_active', true).order('full_name'),
         supabase.from('rankings').select('*'),
         supabase.from('player_reference_metrics').select('*'),
         // Names already spoken for. The list below shows only unclaimed
@@ -89,13 +89,17 @@ export default function ClaimPage() {
       // The claim succeeded. If reading the player back fails we must not leave
       // the store empty — the route guard would bounce them straight back here
       // with no explanation, which reads as "my claim didn't work".
-      const { data, error } = await supabase.from('players').select('*').eq('id', selected.player.id).maybeSingle();
+      const { data, error } = await supabase.from('players_public').select('*').eq('id', selected.player.id).maybeSingle();
       if (error || !data) {
         setClaimError(`You're claimed as ${selected.player.full_name}. Pull to refresh or reopen the app to continue.`);
         return;
       }
       setPlayer(data);
-      localStorage.setItem('toc-new-user', '1');
+      try {
+        localStorage.setItem('toc-new-user', '1');
+      } catch {
+        /* ignore private-mode storage failures */
+      }
     } catch {
       setClaimError('Connection problem — your profile was not claimed. Please try again.');
     } finally {
@@ -103,9 +107,23 @@ export default function ClaimPage() {
     }
   };
 
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+  };
+
   return (
     <div className="min-h-screen px-4 py-8">
       <div className="max-w-md mx-auto">
+        <div className="flex justify-end mb-2">
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="text-xs font-[Barlow] font-medium text-[#9CA3AF] hover:text-[#E8E2D6] px-3 py-2 min-h-[44px] rounded-lg transition-colors"
+          >
+            Sign out / switch email
+          </button>
+        </div>
+
         {/* Header */}
         <div className="text-center mb-8">
           <h1
@@ -131,10 +149,15 @@ export default function ClaimPage() {
             placeholder="Search your name…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#1A1A1A] border border-[#333] text-[#E8E2D6] font-[Barlow] focus:outline-none focus:border-[#C62828] transition-colors"
+            className="w-full pl-10 pr-11 py-3 rounded-xl bg-[#1A1A1A] border border-[#333] text-[#E8E2D6] font-[Barlow] focus:outline-none focus:border-[#C62828] transition-colors"
           />
           {search && (
-            <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2">
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch('')}
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center"
+            >
               <X size={16} className="text-[#9CA3AF]" />
             </button>
           )}

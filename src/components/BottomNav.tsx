@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { House, Medal, Sword, Trophy, Bell } from '@phosphor-icons/react';
+import { House, Medal, Sword, Trophy, Bell, ClockCounterClockwise } from '@phosphor-icons/react';
 
 type PhosphorWeight = 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';
 
@@ -28,9 +28,21 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Alerts',     path: '/notifications', Icon: Bell },
 ];
 
-export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
+// Four read-only tabs for public visitors and read-only guest accounts.
+const PUBLIC_NAV_ITEMS: NavItem[] = [
+  { label: 'Home',     path: '/',         Icon: House },
+  { label: 'Rankings', path: '/rankings', Icon: Medal, also: ['/player/'] },
+  { label: 'Matches',  path: '/matches',  Icon: Trophy, also: ['/match/'] },
+  { label: 'Activity', path: '/activity', Icon: ClockCounterClockwise },
+];
+
+export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = ({
+  unreadCount,
+  isMember = true,
+}) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const items = isMember ? NAV_ITEMS : PUBLIC_NAV_ITEMS;
 
   // Exact match or a segment-bounded prefix ('/' would otherwise prefix every
   // route), plus any extra prefixes the tab declares.
@@ -43,17 +55,18 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
 
   return (
     <nav
+      aria-label="Primary navigation"
       className="fixed bottom-0 left-0 right-0 z-50 flex items-end justify-around px-2"
       style={{
-        background: 'rgba(10,8,8,0.94)',
+        background: 'var(--toc-nav-bg, rgba(10,8,8,0.94))',
         backdropFilter: 'blur(28px)',
         WebkitBackdropFilter: 'blur(28px)',
-        borderTop: '1px solid rgba(255,255,255,0.07)',
+        borderTop: '1px solid var(--toc-theme-border, rgba(255,255,255,0.07))',
         paddingBottom: 'max(env(safe-area-inset-bottom), 8px)',
         paddingTop: '6px',
       }}
     >
-      {NAV_ITEMS.map((item) => {
+      {items.map((item) => {
         const active = isActive(item);
         const { Icon } = item;
         // This is why the app carries two icon libraries, and why Phosphor
@@ -78,10 +91,12 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
         return (
           <motion.button
             key={item.label}
+            type="button"
             onClick={() => navigate(item.path)}
             whileTap={{ scale: 0.9 }}
             className="flex flex-col items-center justify-center gap-0.5 px-2 py-0.5 min-w-[44px] min-h-[44px] relative"
             aria-label={item.label}
+            aria-current={active ? 'page' : undefined}
           >
             {/* Raised tile: every tab sits on one, so the five icons share the
                 same 32px box and line up on the same centre. */}
@@ -94,15 +109,15 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
                   'inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.55), 0 2px 4px rgba(0,0,0,0.6)',
               }}
             >
-              {/* Red tile for the current screen, sliding between tabs */}
+              {/* Active tile for the current screen, sliding between tabs */}
               {active && (
                 <motion.div
                   layoutId="nav-active-tile"
                   className="absolute inset-0 rounded-[10px]"
                   style={{
-                    background: 'linear-gradient(180deg, #EF5350 0%, #C62828 55%, #8E1B1B 100%)',
+                    background: 'var(--toc-nav-active-bg, linear-gradient(180deg, #EF5350 0%, #C62828 55%, #8E1B1B 100%))',
                     boxShadow:
-                      'inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.35), 0 3px 8px rgba(198,40,40,0.45)',
+                      'var(--toc-nav-active-shadow, inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -2px 3px rgba(0,0,0,0.35), 0 3px 8px rgba(198,40,40,0.45))',
                   }}
                   transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                 />
@@ -123,8 +138,9 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
                 <Icon
                   size={19}
                   weight={weight}
+                  aria-hidden="true"
                   style={{
-                    color: active ? '#FFFFFF' : '#B4BAC4',
+                    color: active ? 'var(--toc-theme-on-accent, #FFFFFF)' : '#B4BAC4',
                     filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.6))',
                     display: 'block',
                   }}
@@ -141,7 +157,7 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
                     exit={{ scale: 0 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 20 }}
                     className="absolute -top-2 -right-2 bg-[#C62828] text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-0.5 font-[Azeret_Mono]"
-                    style={{ boxShadow: '0 0 0 2px rgba(10,8,8,0.94)' }}
+                    style={{ boxShadow: '0 0 0 2px var(--toc-nav-bg, rgba(10,8,8,0.94))' }}
                   >
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </motion.span>
@@ -151,7 +167,7 @@ export const BottomNav: React.FC<{ unreadCount: number }> = ({ unreadCount }) =>
 
             <span
               className="font-[Bebas_Neue] tracking-widest uppercase leading-none"
-              style={{ fontSize: '11px', color: active ? '#EF5350' : '#9CA3AF' }}
+              style={{ fontSize: '11px', color: active ? 'var(--toc-theme-accent-2, #EF5350)' : 'var(--color-text-secondary, #9CA3AF)' }}
             >
               {item.label}
             </span>

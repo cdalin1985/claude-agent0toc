@@ -62,6 +62,10 @@ BEGIN
   UPDATE matches
      SET status = 'confirmed', winner_id = p_winner, loser_id = p_loser, completed_at = now()
    WHERE id = p_match;
+
+  UPDATE challenges
+     SET status = 'confirmed'
+   WHERE id = p_challenge;
 END;
 $fn$;
 

@@ -3,27 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../stores/authStore';
 import { useTheme } from '../../theme/useTheme';
-import type { TocTheme } from '../../theme/themeTypes';
-
-const OPTIONS: Array<{
-  value: TocTheme;
-  label: string;
-  description: string;
-  previewClass: string;
-}> = [
-  {
-    value: 'classic',
-    label: 'Current Classic',
-    description: 'The existing live TOC look. Dark, matte, red-accented, and safe as the default fallback.',
-    previewClass: 'toc-theme-preview toc-theme-preview--classic',
-  },
-  {
-    value: 'neon-billiards',
-    label: 'Neon Billiards',
-    description: 'The alternate admin-demo style: teal glass panels, lime/cyan HUD glow, and billiards-corner accents.',
-    previewClass: 'toc-theme-preview toc-theme-preview--neon',
-  },
-];
+import { TOC_THEME_DEFINITIONS, type TocTheme } from '../../theme/themeTypes';
 
 export function AdminThemeSwitcher() {
   const location = useLocation();
@@ -45,8 +25,8 @@ export function AdminThemeSwitcher() {
 
   const statusText = useMemo(() => {
     if (message) return message;
-    if (previewTheme) return `Previewing ${previewTheme} only on this device. Players still see ${globalTheme}.`;
-    return `Global theme is ${globalTheme}.`;
+    if (previewTheme) return `Previewing ${previewTheme} only on this device. League default is ${globalTheme}.`;
+    return `League default theme is ${globalTheme}. Players can also pick their own theme & colors in Settings.`;
   }, [globalTheme, message, previewTheme]);
 
   if (!canManage || !isAdminPage) return null;
@@ -65,16 +45,20 @@ export function AdminThemeSwitcher() {
       if (readError) throw readError;
       if (!row?.id) throw new Error('No league_settings row found.');
 
-      const { error: updateError } = await supabase
+      const { data: updated, error: updateError } = await supabase
         .from('league_settings')
         .update({ theme_name: nextTheme })
-        .eq('id', row.id);
+        .eq('id', row.id)
+        .select('id');
 
       if (updateError) throw updateError;
+      if (!updated?.length) {
+        throw new Error('Only a super admin can change the league default theme.');
+      }
 
       setGlobalThemeLocally(nextTheme);
       clearPreviewTheme();
-      setMessage(`Applied ${nextTheme} globally. Everyone will see it after refresh/reload.`);
+      setMessage(`Applied ${nextTheme} as the league default. Players following the league default will see it after refresh.`);
     } catch (error) {
       console.error('[AdminThemeSwitcher] Failed to apply global theme', error);
       setMessage(error instanceof Error ? error.message : 'Failed to apply theme globally.');
@@ -87,15 +71,15 @@ export function AdminThemeSwitcher() {
     <section className="glass-card toc-theme-admin-panel mx-4 mt-3">
       <div className="toc-theme-admin-panel__header">
         <div>
-          <div className="toc-theme-admin-panel__title">Visual Theme</div>
+          <div className="toc-theme-admin-panel__title">League Default Theme</div>
           <p className="toc-theme-admin-panel__subtitle">
-            Switch the full app between the current style and the Neon Billiards admin-demo style.
+            Preview any theme locally or set the league-wide default. Individual players can also choose their own theme and 4 custom colors in Settings.
           </p>
         </div>
       </div>
 
       <div className="toc-theme-grid">
-        {OPTIONS.map((option) => {
+        {TOC_THEME_DEFINITIONS.map((option) => {
           const isCurrent = theme === option.value;
           const isGlobal = globalTheme === option.value;
           const isPreview = previewTheme === option.value;
@@ -105,13 +89,16 @@ export function AdminThemeSwitcher() {
               <div className={option.previewClass} />
 
               <div>
-                <div className="toc-theme-tile__name">{option.label}</div>
-                <p className="toc-theme-tile__description">{option.description}</p>
+                <div className="toc-theme-tile__name">
+                  <span>{option.label}</span>
+                  <span className="toc-theme-tile__tag">{option.tag}</span>
+                </div>
+                <p className="toc-theme-tile__description mt-1">{option.description}</p>
               </div>
 
               <div className="toc-theme-badge-row">
                 {isCurrent && <span className="toc-theme-badge is-preview">ACTIVE NOW</span>}
-                {isGlobal && <span className="toc-theme-badge is-live">GLOBAL</span>}
+                {isGlobal && <span className="toc-theme-badge is-live">LEAGUE DEFAULT</span>}
                 {isPreview && <span className="toc-theme-badge is-preview">LOCAL PREVIEW</span>}
               </div>
 
@@ -122,7 +109,7 @@ export function AdminThemeSwitcher() {
                   disabled={saving}
                   onClick={() => {
                     setPreviewTheme(option.value);
-                    setMessage(`Previewing ${option.value} only on this device.`);
+                    setMessage(`Previewing ${option.label} only on this device.`);
                   }}
                 >
                   Preview for me
@@ -134,7 +121,7 @@ export function AdminThemeSwitcher() {
                   disabled={saving}
                   onClick={() => applyGlobally(option.value)}
                 >
-                  {saving ? 'Saving…' : 'Apply globally'}
+                  {saving ? 'Saving…' : 'Set as league default'}
                 </button>
               </div>
             </article>
@@ -149,7 +136,7 @@ export function AdminThemeSwitcher() {
           disabled={saving || !previewTheme}
           onClick={() => {
             clearPreviewTheme();
-            setMessage('Preview ended. You are back to the global style.');
+            setMessage('Preview ended. You are back to your active theme.');
           }}
         >
           End preview
@@ -161,7 +148,7 @@ export function AdminThemeSwitcher() {
           disabled={saving}
           onClick={() => applyGlobally('classic')}
         >
-          Revert globally to Classic
+          Revert league default to Classic
         </button>
       </div>
 

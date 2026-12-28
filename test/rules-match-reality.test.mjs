@@ -41,14 +41,17 @@ test('the scoreboard is claimed atomically, as the rule implies', () => {
 });
 
 test('the $5 match fee on the Rules screen is the amount actually ledgered', () => {
+  const sharedFees = read('supabase/functions/_shared/fees.ts');
+  const resolveDispute = read('supabase/functions/resolve-dispute/index.ts');
   assert.match(rules, /\$5 match fee/);
-  assert.match(submitResult, /const MATCH_FEE_CENTS = 500;/);
-  // The ledger row must use the constant. It previously hardcoded 500 in
-  // amount_cents while metadata used MATCH_FEE_CENTS, so changing the fee would
-  // have disagreed with itself inside a single row of the table the league
-  // audits for transparency.
-  assert.match(submitResult, /amount_cents: MATCH_FEE_CENTS,/);
-  assert.doesNotMatch(submitResult, /amount_cents: 500,/);
+  assert.match(sharedFees, /export const MATCH_FEE_CENTS = 500;/);
+  // Both submit-result and resolve-dispute must import and use the shared
+  // constant instead of hardcoding 500.
+  for (const source of [submitResult, resolveDispute]) {
+    assert.match(source, /import \{ MATCH_FEE_CENTS \} from '\.\.\/_shared\/fees\.ts';/);
+    assert.match(source, /amount_cents: MATCH_FEE_CENTS,/);
+    assert.doesNotMatch(source, /amount_cents: 500,/);
+  }
 });
 
 test('each player is billed once per match, not once per match total', () => {

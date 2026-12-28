@@ -36,7 +36,7 @@ export function FloatingActionButton({ show }: FloatingActionButtonProps) {
       whileTap={{ scale: 0.95 }}
       title="New Challenge"
     >
-      <Sword size={24} weight="bold" color="white" />
+      <Sword size={24} weight="bold" aria-hidden="true" style={{ color: 'var(--toc-theme-on-accent, #ffffff)' }} />
     </motion.button>
   );
 }

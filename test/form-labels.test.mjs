@@ -104,6 +104,6 @@ test('a visible label wins over a placeholder', () => {
 test('the shared settings field names itself from its own label', () => {
   // One aria-label on the shared component covers every field it renders, and
   // cannot drift from the visible text the way copies would.
-  const admin = readFileSync(join(root, 'src/pages/AdminPage.tsx'), 'utf8');
+  const admin = readFileSync(join(root, 'src/components/admin/SettingsTab.tsx'), 'utf8');
   assert.match(admin, /aria-label=\{label\}/, 'SettingsField no longer names its input from its label prop');
 });

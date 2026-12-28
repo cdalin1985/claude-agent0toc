@@ -4,7 +4,7 @@ This repository patch mirrors the live Supabase canon alignment for project `toc
 
 ## Current canon
 
-- Minimum race length is **6**.
+- Minimum race length is **5**.
 - New league member / first challenge: may challenge up to **10 spots above**.
 - Regular non-top-10 player: may challenge up to **5 spots above** only.
 - Top-10 player: may challenge **up or down 5 spots**.

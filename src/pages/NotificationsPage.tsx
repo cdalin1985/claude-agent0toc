@@ -11,14 +11,15 @@ import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
 import { RankingRowSkeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
-import { formatDistanceToNow } from '../utils/time';
+import { formatDistanceToNow, getLocalDateString } from '../utils/time';
 import type { Notification } from '../types/database';
 
 const TYPE_ICONS: Record<string, string> = {
   challenge_received: '⚔️',
   challenge_accepted: '✅',
-  challenge_declined: '❌',
-  challenge_expired:  '⏰',
+  challenge_declined:  '❌',
+  challenge_cancelled: '🤝',
+  challenge_expired:   '⏰',
   match_scheduled:    '📅',
   match_reminder:      '🎱',
   match_reminder_24h:  '⏰',
@@ -151,7 +152,7 @@ function RespondInline({
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          min={new Date().toISOString().split('T')[0]}
+          min={getLocalDateString()}
           className="w-full px-3 py-2 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
         />
         <input aria-label="Time"

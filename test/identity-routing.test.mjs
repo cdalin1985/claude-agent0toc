@@ -62,14 +62,44 @@ test('a claimed member is bounced off Claim', () => {
   assert.equal(routeForIdentity(at('/claim')), '/');
 });
 
-test('a signed-out visitor goes to login from anywhere private', () => {
-  assert.equal(routeForIdentity(at('/', { hasSession: false })), '/login');
-  assert.equal(routeForIdentity(at('/claim', { hasSession: false })), '/login');
+test('a signed-out visitor goes to login from anywhere private, and may browse public routes', () => {
+  for (const privatePath of ['/claim', '/challenges', '/challenge/123', '/notifications', '/treasury', '/settings', '/admin']) {
+    assert.equal(
+      routeForIdentity(at(privatePath, { hasSession: false })),
+      '/login',
+      `${privatePath} did not redirect signed-out visitor to /login`,
+    );
+  }
   // Even with stale identity left in the store.
   assert.equal(
-    routeForIdentity(at('/rankings', { hasSession: false, identityStatus: 'failed' })),
+    routeForIdentity(at('/challenges', { hasSession: false, identityStatus: 'failed' })),
     '/login',
   );
+  // Public read-only league screens remain accessible without signing in.
+  for (const browsePath of ['/', '/rankings', '/player/abc', '/matches', '/match/xyz', '/activity', '/rules']) {
+    assert.equal(
+      routeForIdentity(at(browsePath, { hasSession: false, hasPlayer: false, identityStatus: 'unknown' })),
+      null,
+      `${browsePath} unexpectedly redirected a signed-out visitor`,
+    );
+  }
+});
+
+test('a guest account is never sent to Claim and is kept off member-only routes', () => {
+  for (const allowed of ['/', '/rankings', '/player/abc', '/matches', '/match/xyz', '/activity', '/rules', '/settings']) {
+    assert.equal(
+      routeForIdentity(at(allowed, { hasPlayer: false, isGuest: true })),
+      null,
+      `guest was redirected away from ${allowed}`,
+    );
+  }
+  for (const blocked of ['/claim', '/challenges', '/challenge/123', '/notifications', '/treasury', '/admin']) {
+    assert.equal(
+      routeForIdentity(at(blocked, { hasPlayer: false, isGuest: true })),
+      '/',
+      `guest was allowed onto member-only path ${blocked}`,
+    );
+  }
 });
 
 test('public paths are never redirected, whatever the identity state', () => {
@@ -87,9 +117,9 @@ test('the identity read distinguishes no-row from failed', () => {
   // .single() turns "no rows" into an error, which is indistinguishable from a
   // real failure without matching on PGRST116. .maybeSingle() reserves `error`
   // for actual failures, which is what makes the tri-state honest.
-  assert.match(layout, /from\('players'\)[^\n]*\.maybeSingle\(\)/);
+  assert.match(layout, /from\('players_public'\)[^\n]*\.maybeSingle\(\)/);
   assert.match(layout, /from\('profiles'\)[^\n]*\.maybeSingle\(\)/);
-  assert.doesNotMatch(layout, /from\('players'\)[^\n]*\.single\(\)/);
+  assert.doesNotMatch(layout, /from\('players(?:_public)?'\)[^\n]*\.single\(\)/);
   // The error must set the failed state, not be dropped on the floor.
   assert.match(layout, /setIdentityStatus\('failed'\)/);
   assert.match(layout, /setIdentityStatus\('resolved'\)/);

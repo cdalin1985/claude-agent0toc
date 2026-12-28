@@ -37,7 +37,7 @@ const claim = read('supabase/functions/claim-player/index.ts');
 const release = read('supabase/functions/release-claim/index.ts');
 const addPlayer = read('supabase/functions/add-player/index.ts');
 const migration = read('supabase/migrations/20260826120000_roster_emails_gate_self_service_claims.sql');
-const admin = read('src/pages/AdminPage.tsx');
+const admin = read('src/components/admin/PlayersTab.tsx');
 const claimPage = read('src/pages/ClaimPage.tsx');
 
 const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -59,7 +59,7 @@ test('an address on file is binding: only it can claim that name', () => {
   // "the address is advisory".
   const c = code(claim);
   assert.match(c, /const isPinned = Boolean\(rosterRow\?\.email\)/);
-  assert.match(c, /if \(isPinned && \(!signedInEmail \|\| signedInEmail !== rosterRow\.email\)\)/);
+  assert.match(c, /if \(isPinned && \(!signedInEmail \|\| signedInEmail !== rosterRow\??\.email\)\)/);
 });
 
 test('no address on file means the claim goes through', () => {
@@ -93,13 +93,13 @@ test('the comparison is case- and whitespace-insensitive on the token side', () 
   // refuse "Dave@Example.com" against a correct roster entry.
   const c = code(claim);
   assert.match(c, /\(user\.email \?\? ''\)\.trim\(\)\.toLowerCase\(\)/);
-  assert.match(c, /signedInEmail !== rosterRow\.email/);
+  assert.match(c, /signedInEmail !== rosterRow\??\.email/);
 });
 
 test('an empty address on the token cannot pass the check', () => {
   // `'' === ''` is true. Without the emptiness guard, a token carrying no email
   // would match a roster row that somehow held an empty string.
-  assert.match(code(claim), /!signedInEmail \|\| signedInEmail !== rosterRow\.email/);
+  assert.match(code(claim), /!signedInEmail \|\| signedInEmail !== rosterRow\??\.email/);
 });
 
 test('a refusal does not disclose the address on file', () => {
@@ -107,7 +107,7 @@ test('a refusal does not disclose the address on file', () => {
   // "we expected dave@..." hands a member's email to anyone who can read a name
   // off the public ladder.
   const refusal = claim.slice(claim.indexOf('That is not the email'), claim.indexOf('That is not the email') + 400);
-  assert.doesNotMatch(refusal, /rosterRow\.email/);
+  assert.doesNotMatch(refusal, /rosterRow\??\.email/);
 });
 
 test('every claim records whether it was actually checked', () => {
@@ -186,7 +186,7 @@ test('a failed roster capture does not fail an invite that already linked', () =
 test('the address is not on players, where select(*) would ship it', () => {
   // This is the reason for a separate table. ClaimPage fetches the whole
   // players row for every unclaimed member, to anyone signed in.
-  assert.match(claimPage, /from\('players'\)\s*\.select\('\*'\)/);
+  assert.match(claimPage, /from\('players_public'\)\s*\.select\('\*'\)/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.player_roster_emails/);
   assert.doesNotMatch(migration, /ALTER TABLE public\.players\s+ADD COLUMN[^;]*email/i);
 });

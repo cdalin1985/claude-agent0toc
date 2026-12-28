@@ -1,22 +1,15 @@
-import webpush from 'npm:web-push@3.6.7';
+import webpush from 'web-push';
 
-type PushRow = { subscription?: webpush.PushSubscription } | null;
+type PushRow = { endpoint: string; subscription: webpush.PushSubscription };
 type QueryError = { message: string } | null;
 
 type PrefsRow = { push_enabled?: boolean } | null;
 
 type SupabaseLike = {
-  from: (table: string) => {
-    select: (columns: string) => {
-      eq: (column: string, value: string) => {
-        maybeSingle: () => Promise<{ data: PushRow & PrefsRow; error: QueryError }>;
-      };
-    };
-    delete: () => {
-      eq: (column: string, value: string) => Promise<{ error: QueryError }>;
-    };
-  };
-  rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: QueryError }>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (table: string) => any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: QueryError }>;
 };
 
 /**
@@ -36,7 +29,7 @@ async function playerWantsPush(
   playerId: string,
   notificationType?: string,
 ): Promise<boolean> {
-  const { data: prefs, error: prefsError } = await supabase
+  const { data: rawPrefs, error: prefsError } = await supabase
     .from('player_preferences')
     .select('push_enabled')
     .eq('player_id', playerId)
@@ -46,6 +39,7 @@ async function playerWantsPush(
     console.error(`[push] could not read preferences for player ${playerId}, sending anyway: ${prefsError.message}`);
     return true;
   }
+  const prefs = rawPrefs as PrefsRow;
   if (prefs && prefs.push_enabled === false) {
     console.info(`[push] player ${playerId} has push switched off — skipped.`);
     return false;
@@ -74,10 +68,16 @@ async function playerWantsPush(
  * when the variable was unset, which web-push rejects — and because the caller
  * swallowed everything, that looked identical to a successful send.
  */
+function normalizeVapidSubject(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^(mailto:|https?:)/i.test(trimmed)) return trimmed;
+  return trimmed.includes('@') ? `mailto:${trimmed}` : `https://${trimmed}`;
+}
+
 function vapidDetails(): { subject: string; publicKey: string; privateKey: string } | null {
-  const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? '';
-  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
-  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
+  const rawSubject = (Deno.env.get('VAPID_SUBJECT') ?? '').trim();
+  const publicKey = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').trim();
+  const privateKey = (Deno.env.get('VAPID_PRIVATE_KEY') ?? '').trim();
 
   const missing = [
     rawSubject ? null : 'VAPID_SUBJECT',
@@ -90,12 +90,12 @@ function vapidDetails(): { subject: string; publicKey: string; privateKey: strin
     return null;
   }
 
-  const subject = /^(mailto:|https?:)/i.test(rawSubject) ? rawSubject : `mailto:${rawSubject}`;
+  const subject = normalizeVapidSubject(rawSubject);
   return { subject, publicKey, privateKey };
 }
 
 /**
- * Best-effort push delivery.
+ * Best-effort push delivery, to every device the player has subscribed.
  *
  * Push must never break the operation that triggered it, so this still never
  * throws. But every exit path now logs: a silent failure is indistinguishable
@@ -113,17 +113,17 @@ export async function sendPush(
   try {
     if (!(await playerWantsPush(supabase, playerId, notificationType))) return;
 
-    const { data: row, error } = await supabase
+    const { data: rawRows, error } = await supabase
       .from('push_subscriptions')
-      .select('subscription')
-      .eq('player_id', playerId)
-      .maybeSingle();
+      .select('endpoint, subscription')
+      .eq('player_id', playerId);
 
     if (error) {
-      console.error(`[push] could not read subscription for player ${playerId}: ${error.message}`);
+      console.error(`[push] could not read subscriptions for player ${playerId}: ${error.message}`);
       return;
     }
-    if (!row?.subscription) {
+    const rows = rawRows as PushRow[] | null;
+    if (!rows?.length) {
       console.info(`[push] player ${playerId} has no push subscription — skipped.`);
       return;
     }
@@ -132,16 +132,39 @@ export async function sendPush(
     if (!vapid) return;
 
     webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
-    await webpush.sendNotification(row.subscription, JSON.stringify({ title, body, url }));
+    const payload = JSON.stringify({ title, body, url });
+    // deliverToDevice handles its own failures, so one dead phone cannot stop
+    // the player's other devices from being reached.
+    await Promise.all(rows.map((row) => deliverToDevice(supabase, playerId, row, payload, title)));
+  } catch (e) {
+    console.error(`[push] delivery failed for player ${playerId}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Sends to one device, removing that device alone if its browser is gone. */
+async function deliverToDevice(
+  supabase: SupabaseLike,
+  playerId: string,
+  row: PushRow,
+  payload: string,
+  title: string,
+): Promise<void> {
+  try {
+    await webpush.sendNotification(row.subscription, payload);
     console.info(`[push] delivered to player ${playerId}: ${title}`);
   } catch (e) {
     const err = e as { statusCode?: number; body?: string; message?: string };
 
     // 404/410 mean the browser has discarded this subscription. Retaining it
-    // guarantees a failure on every future send, so drop it.
+    // guarantees a failure on every future send, so drop it -- by endpoint, so
+    // the player's other devices stay subscribed.
     if (err.statusCode === 404 || err.statusCode === 410) {
-      console.warn(`[push] subscription for player ${playerId} is gone (${err.statusCode}) — removing it.`);
-      const { error: deleteError } = await supabase.from('push_subscriptions').delete().eq('player_id', playerId);
+      console.warn(`[push] a subscription for player ${playerId} is gone (${err.statusCode}) — removing it.`);
+      const { error: deleteError } = await supabase
+        .from('push_subscriptions')
+        .delete()
+        .eq('player_id', playerId)
+        .eq('endpoint', row.endpoint);
       if (deleteError) console.error(`[push] failed to remove dead subscription for ${playerId}: ${deleteError.message}`);
       return;
     }

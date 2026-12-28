@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ function read(path) {
 }
 
 const migration = read('supabase/migrations/20260517213621_013_release_readiness.sql');
+const confirmMigration = read('supabase/migrations/20261224112000_atomic_match_confirmation.sql');
 const submitResult = read('supabase/functions/submit-result/index.ts');
 const respondToChallenge = read('supabase/functions/respond-to-challenge/index.ts');
 const resolveDispute = read('supabase/functions/resolve-dispute/index.ts');
@@ -17,7 +19,7 @@ const updateMatchScore = read('supabase/functions/update-match-score/index.ts');
 const manageTreasury = read('supabase/functions/manage-treasury/index.ts');
 const rank1Compliance = read('supabase/functions/rank1-compliance/index.ts');
 const setPlayerActive = read('supabase/functions/set-player-active/index.ts');
-const adminPage = read('src/pages/AdminPage.tsx');
+const adminPage = readAdminSources();
 const databaseTypes = read('src/types/database.ts');
 const matchPage = read('src/pages/MatchPage.tsx');
 const hardeningMigrationPath = 'supabase/migrations/20260519110000_release_hardening_guardrails.sql';
@@ -53,14 +55,16 @@ test('decline is implemented as a forfeit and admin reversal is available', () =
 });
 
 test('match confirmation records idempotent match fee credits', () => {
+  const sharedFees = read('supabase/functions/_shared/fees.ts');
+  assert.match(sharedFees, /export const MATCH_FEE_CENTS = 500;/);
+  assert.match(submitResult, /import \{ MATCH_FEE_CENTS \} from '\.\.\/_shared\/fees\.ts';/);
+  assert.match(resolveDispute, /import \{ MATCH_FEE_CENTS \} from '\.\.\/_shared\/fees\.ts';/);
   assert.match(submitResult, /recordMatchFeePayments/);
   assert.match(submitResult, /source_type: 'match_fee'/);
-  // Pins the fee to its constant rather than to the literal 500. The literal
-  // was what let amount_cents and metadata.amount_cents drift apart inside the
-  // same ledger row: metadata already read MATCH_FEE_CENTS, so raising the fee
-  // would have changed one and not the other.
-  assert.match(submitResult, /const MATCH_FEE_CENTS = 500;/);
+  // Pins the fee to the shared constant rather than to the literal 500 across
+  // both submit-result and resolve-dispute.
   assert.match(submitResult, /amount_cents: MATCH_FEE_CENTS,/);
+  assert.match(resolveDispute, /amount_cents: MATCH_FEE_CENTS,/);
 });
 
 test('match fees are recorded even when submissions transition to disputed', () => {
@@ -126,8 +130,10 @@ test('admin match resolution is gated and explicit when forcing active matches',
 });
 
 test('match confirmation refreshes winner rank after rank cascade before stats update', () => {
-  assert.match(submitResult, /refreshedWinnerRank/);
-  assert.match(submitResult, /winnerCurrentPosition/);
+  const cascade = confirmMigration.indexOf('PERFORM public.cascade_ranking_after_win');
+  const refresh = confirmMigration.indexOf('SELECT position INTO v_winner_new');
+  const best = confirmMigration.indexOf('LEAST(best_rank_achieved, v_winner_new)');
+  assert.ok(cascade !== -1 && cascade < refresh && refresh < best);
 });
 
 test('accepted challenge scheduling validates inputs and checks write errors', () => {

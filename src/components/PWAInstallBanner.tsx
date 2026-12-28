@@ -13,9 +13,13 @@ export const PWAInstallBanner: React.FC = () => {
   const location = useLocation();
   const { session } = useAuthStore();
   const [prompt, setPrompt]       = useState<BeforeInstallPromptEvent | null>(null);
-  const [dismissed, setDismissed] = useState(
-    () => localStorage.getItem('toc-pwa-dismissed') === '1'
-  );
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('toc-pwa-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -35,7 +39,11 @@ export const PWAInstallBanner: React.FC = () => {
 
   const handleDismiss = () => {
     setDismissed(true);
-    localStorage.setItem('toc-pwa-dismissed', '1');
+    try {
+      localStorage.setItem('toc-pwa-dismissed', '1');
+    } catch {
+      /* ignore private-mode storage failures */
+    }
   };
 
   // Asking to install before someone has even signed in is noise on the
@@ -52,11 +60,12 @@ export const PWAInstallBanner: React.FC = () => {
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: -56, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-          className="fixed top-0 left-0 right-0 z-[60] px-4 py-2.5"
+          className="fixed top-0 left-0 right-0 z-[60] px-4 pb-2.5"
           style={{
             background: 'rgba(13,13,13,0.97)',
             backdropFilter: 'blur(12px)',
             borderBottom: '1px solid rgba(198,40,40,0.25)',
+            paddingTop: 'calc(0.625rem + env(safe-area-inset-top))',
           }}
         >
           <div className="max-w-sm mx-auto flex items-center gap-3">
