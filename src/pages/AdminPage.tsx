@@ -899,7 +899,7 @@ function PlayersTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
   const { data: players = [] } = useQuery<Player[]>({
     queryKey: ['admin-players'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('players').select('*').order('full_name');
+      const { data, error } = await supabase.from('players_public').select('*').order('full_name');
       if (error) throw error;
       return data ?? [];
     },

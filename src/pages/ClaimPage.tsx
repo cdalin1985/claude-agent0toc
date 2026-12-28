@@ -28,7 +28,7 @@ export default function ClaimPage() {
     queryKey: ['unclaimed-players'],
     queryFn: async () => {
       const [playersRes, rankingsRes, metricsRes, claimedRes] = await Promise.all([
-        supabase.from('players').select('*').is('profile_id', null).eq('is_active', true).order('full_name'),
+        supabase.from('players_public').select('*').is('profile_id', null).eq('is_active', true).order('full_name'),
         supabase.from('rankings').select('*'),
         supabase.from('player_reference_metrics').select('*'),
         // Names already spoken for. The list below shows only unclaimed
@@ -89,7 +89,7 @@ export default function ClaimPage() {
       // The claim succeeded. If reading the player back fails we must not leave
       // the store empty — the route guard would bounce them straight back here
       // with no explanation, which reads as "my claim didn't work".
-      const { data, error } = await supabase.from('players').select('*').eq('id', selected.player.id).maybeSingle();
+      const { data, error } = await supabase.from('players_public').select('*').eq('id', selected.player.id).maybeSingle();
       if (error || !data) {
         setClaimError(`You're claimed as ${selected.player.full_name}. Pull to refresh or reopen the app to continue.`);
         return;

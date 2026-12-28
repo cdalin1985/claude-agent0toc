@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, Send, Trash2, AlertCircle } from 'lucide-react';
+import { MessageSquare, Send, Trash2, AlertCircle, VolumeX, Volume2 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../stores/authStore';
@@ -15,6 +15,8 @@ import { Badge } from './Badge';
 import { Button } from './Button';
 import { formatDistanceToNow } from '../utils/time';
 import type { CommentWithAuthor } from '../types/database';
+
+const COMMENT_PAGE_SIZE = 50;
 
 interface CommentsSectionProps {
   targetType: 'match' | 'activity';
@@ -37,24 +39,28 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   const [body, setBody] = useState('');
   const [posting, setPosting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [mutingProfileId, setMutingProfileId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [savingUsername, setSavingUsername] = useState(false);
+  const [limit, setLimit] = useState(COMMENT_PAGE_SIZE);
 
   const isGuest = profile?.role === 'guest';
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const isSuperAdmin = profile?.role === 'super_admin';
   const isMemberOrAdmin = !!session && (isAdmin || (profile?.role === 'player' && !!player));
   const needsGuestUsername = isGuest && !profile?.username;
 
   const { data: fetchedComments, isLoading } = useQuery<CommentWithAuthor[]>({
-    queryKey: ['comments', targetType, targetId],
+    queryKey: ['comments', targetType, targetId, limit],
     queryFn: async () => {
       const { data, error: fetchErr } = await supabase
         .from('comments_with_author')
         .select('*')
         .eq('target_type', targetType)
         .eq('target_id', targetId)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true })
+        .limit(limit);
       if (fetchErr) throw fetchErr;
       return (data ?? []) as CommentWithAuthor[];
     },
@@ -62,6 +68,20 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   });
 
   const comments = initialComments ?? fetchedComments ?? [];
+  const hasMore = initialComments === undefined && comments.length >= limit;
+
+  const { data: mutedProfileIds = [] } = useQuery<string[]>({
+    queryKey: ['comment-mutes'],
+    queryFn: async () => {
+      const { data, error: muteReadErr } = await supabase
+        .from('comment_mutes')
+        .select('profile_id');
+      if (muteReadErr) return [];
+      return (data ?? []).map((row) => row.profile_id);
+    },
+    enabled: isAdmin,
+    staleTime: 30_000,
+  });
 
   const handleSaveGuestUsername = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,6 +158,30 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
     qc.invalidateQueries({ queryKey: ['comments'] });
   };
 
+  const handleToggleMute = async (authorProfileId: string, currentlyMuted: boolean) => {
+    if (!profile || mutingProfileId) return;
+    setMutingProfileId(authorProfileId);
+    setError('');
+    const { error: muteErr } = currentlyMuted
+      ? await supabase.from('comment_mutes').delete().eq('profile_id', authorProfileId)
+      : await supabase.from('comment_mutes').insert({
+          profile_id: authorProfileId,
+          muted_by: profile.id,
+        });
+    setMutingProfileId(null);
+    if (muteErr) {
+      setError(
+        failureMessage(
+          currentlyMuted ? "Couldn't unmute that user" : "Couldn't mute that user",
+          muteErr.message,
+        ),
+      );
+      return;
+    }
+    qc.invalidateQueries({ queryKey: ['comment-mutes'] });
+    qc.invalidateQueries({ queryKey: ['comments'] });
+  };
+
   const content = (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       {!compact && (
@@ -170,6 +214,14 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
             const canDelete = Boolean(
               profile && (profile.id === comment.author_profile_id || isAdmin),
             );
+            const canMute = Boolean(
+              isAdmin &&
+              profile &&
+              comment.author_profile_id !== profile.id &&
+              comment.author_role !== 'super_admin' &&
+              (comment.author_role !== 'admin' || isSuperAdmin),
+            );
+            const isAuthorMuted = mutedProfileIds.includes(comment.author_profile_id);
             const showGuestEmail =
               isMemberOrAdmin &&
               comment.author_role === 'guest' &&
@@ -208,6 +260,11 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
                           Admin
                         </Badge>
                       )}
+                      {isAdmin && isAuthorMuted && (
+                        <Badge variant="pending" className="text-[10px] py-0 px-1.5">
+                          Muted
+                        </Badge>
+                      )}
                       <span className="text-[#9CA3AF] text-[11px] font-[Barlow]">
                         {formatDistanceToNow(comment.created_at)}
                       </span>
@@ -224,21 +281,59 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
                     </p>
                   </div>
 
-                  {canDelete && (
-                    <button
-                      type="button"
-                      aria-label={`Delete comment by ${comment.author_name}`}
-                      disabled={deletingId === comment.id}
-                      onClick={() => handleDelete(comment.id)}
-                      className="shrink-0 p-2 -mr-1.5 -mt-1 rounded-lg text-[#9CA3AF] hover:text-[#EF4444] hover:bg-[#EF4444]/10 transition-colors disabled:opacity-40"
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
+                  {(canMute || canDelete) && (
+                    <div className="flex items-center gap-0.5 shrink-0 -mr-1.5 -mt-1">
+                      {canMute && (
+                        <button
+                          type="button"
+                          aria-label={
+                            isAuthorMuted
+                              ? `Unmute ${comment.author_name} from commenting`
+                              : `Mute ${comment.author_name} from commenting`
+                          }
+                          title={isAuthorMuted ? 'Unmute commenter' : 'Mute commenter'}
+                          disabled={mutingProfileId === comment.author_profile_id}
+                          onClick={() => handleToggleMute(comment.author_profile_id, isAuthorMuted)}
+                          className={[
+                            'p-2 rounded-lg transition-colors disabled:opacity-40',
+                            isAuthorMuted
+                              ? 'text-[#F59E0B] hover:bg-[#F59E0B]/10'
+                              : 'text-[#9CA3AF] hover:text-[#F59E0B] hover:bg-[#F59E0B]/10',
+                          ].join(' ')}
+                        >
+                          {isAuthorMuted
+                            ? <Volume2 size={14} aria-hidden="true" />
+                            : <VolumeX size={14} aria-hidden="true" />}
+                        </button>
+                      )}
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          aria-label={`Delete comment by ${comment.author_name}`}
+                          disabled={deletingId === comment.id}
+                          onClick={() => handleDelete(comment.id)}
+                          className="p-2 rounded-lg text-[#9CA3AF] hover:text-[#EF4444] hover:bg-[#EF4444]/10 transition-colors disabled:opacity-40"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
             );
           })}
+
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => setLimit((prev) => prev + COMMENT_PAGE_SIZE)}
+              className="w-full text-center text-[#EF4444] text-xs font-[Barlow] font-medium py-2.5 border border-[#C62828]/30 rounded-xl active:bg-[#C62828]/10 transition-colors"
+            >
+              Load more comments
+            </button>
+          )}
         </div>
       )}
 
