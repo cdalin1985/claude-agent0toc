@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 
 const helper = read('src', 'lib', 'schemaGaps.ts');
 const playerPage = read('src', 'pages', 'PlayerPage.tsx');
-const settingsPage = read('src', 'pages', 'SettingsPage.tsx');
+const settingsPage = readSettingsSources(root);
 const challengesPage = read('src', 'pages', 'ChallengesPage.tsx');
 
 // --- The helper -------------------------------------------------------------

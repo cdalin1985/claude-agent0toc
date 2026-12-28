@@ -29,13 +29,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
 const home = read('src/pages/HomePage.tsx');
 const playerPage = read('src/pages/PlayerPage.tsx');
-const settings = read('src/pages/SettingsPage.tsx');
+const settings = readSettingsSources(root);
 const inlineError = read('src/components/InlineQueryError.tsx');
 
 // `const { data } = await supabase` / `const { data: x } = await supabase`.

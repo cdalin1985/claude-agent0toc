@@ -43,6 +43,14 @@ function relativeLuminanceFromRgb(rgb: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function contrastRatioFromRgb(fg: string, bg: string): number {
+  const l1 = relativeLuminanceFromRgb(fg);
+  const l2 = relativeLuminanceFromRgb(bg);
+  if (l1 < 0 || l2 < 0) return -1;
+  const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 test('public ladder browsing works without authentication', async ({ page }) => {
   const errors = trackPageErrors(page);
   await setupMockSupabase(page, null);
@@ -172,5 +180,134 @@ test('light and dark themes switch cleanly with matching surface polarity', asyn
   await expect
     .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme')))
     .toBe('classic');
+  expect(errors).toEqual([]);
+});
+
+test('HeadToHeadStrip and RankHistorySparkline render on PlayerPage and ChallengePage with obys-grids light contrast', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem('toc.theme.user', 'obys-grids');
+  });
+  await setupMockSupabase(page, PLAYER_CHARLIE);
+
+  // PlayerPage: H2H strip + RankHistorySparkline SVG
+  await page.goto('/player/p2');
+  await expect(page.getByRole('heading', { name: 'Bob Break' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You vs. Bob' })).toBeVisible();
+  await expect(page.getByText('#3 vs #2')).toBeVisible();
+  await expect(page.getByText('2 matches')).toBeVisible();
+  await expect(page.getByText('10 Ball 1–0')).toBeVisible();
+  await expect(page.getByText('8 Ball 0–1')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Last: W 6–3/i })).toBeVisible();
+
+  // RankHistorySparkline SVG
+  await expect(page.getByRole('heading', { name: 'Rank History' })).toBeVisible();
+  const sparklineSvg = page.locator('svg[role="img"][aria-label*="Rank trend"]');
+  await expect(sparklineSvg).toBeVisible();
+  expect(await sparklineSvg.locator('path').count()).toBeGreaterThanOrEqual(2);
+  expect(await sparklineSvg.locator('circle').count()).toBeGreaterThanOrEqual(3);
+  await expect(page.getByText('Start #4')).toBeVisible();
+  await expect(page.getByText('Range #2–#4')).toBeVisible();
+
+  // Verify obys-grids light-theme contrast on H2H win/loss numbers & Rank History badge
+  const h2hHeading = page.getByRole('heading', { name: 'You vs. Bob' });
+  const h2hColors = await h2hHeading.evaluate((el) => {
+    const card = el.closest('.glass-card') as HTMLElement;
+    const cardBg = getComputedStyle(card).backgroundColor;
+    const winEl = card.querySelector('.text-\\[\\#22C55E\\]') as HTMLElement;
+    const lossEl = card.querySelector('.text-\\[\\#EF4444\\]') as HTMLElement;
+    return {
+      cardBg,
+      winColor: getComputedStyle(winEl).color,
+      lossColor: getComputedStyle(lossEl).color,
+    };
+  });
+  expect(relativeLuminanceFromRgb(h2hColors.cardBg)).toBeGreaterThan(0.8);
+  expect(contrastRatioFromRgb(h2hColors.winColor, h2hColors.cardBg)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatioFromRgb(h2hColors.lossColor, h2hColors.cardBg)).toBeGreaterThanOrEqual(4.5);
+
+  const sparklineBadge = await page.getByRole('heading', { name: 'Rank History' }).evaluate((el) => {
+    const card = el.closest('.glass-card') as HTMLElement;
+    const cardBg = getComputedStyle(card).backgroundColor;
+    const badge = card.querySelector('span[style*="color"]') as HTMLElement;
+    return {
+      cardBg,
+      badgeColor: getComputedStyle(badge).color,
+    };
+  });
+  expect(contrastRatioFromRgb(sparklineBadge.badgeColor, sparklineBadge.cardBg)).toBeGreaterThanOrEqual(4.5);
+
+  // ChallengePage: HeadToHeadStrip also renders for the opponent
+  await page.goto('/challenge/p2');
+  await expect(page.getByRole('heading', { name: 'Send a Challenge' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You vs. Bob' })).toBeVisible();
+  await expect(page.getByText('2 matches')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('locked-in scheduled match exposes Add to Calendar (.ics) export on MatchPage', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await setupMockSupabase(page, PLAYER_ALICE);
+
+  // In-progress match must NOT show the .ics button.
+  await page.goto('/match/m1');
+  await expect(page.getByText('IN PROGRESS')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Add to Calendar/i })).toHaveCount(0);
+
+  // Locked-in scheduled match shows the .ics button and downloads a valid VCALENDAR file.
+  await page.goto('/match/m-sched-1');
+  await expect(page.getByText('SCHEDULED')).toBeVisible();
+  const calBtn = page.getByRole('button', { name: /Add to Calendar \(\.ics\)/i });
+  await expect(calBtn).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    calBtn.click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^toc-match-9-ball-.*\.ics$/);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const ics = Buffer.concat(chunks).toString('utf8');
+  expect(ics).toContain('BEGIN:VCALENDAR');
+  expect(ics).toContain('SUMMARY:TOC Match: Alice Cue vs Bob Break (9 Ball)');
+  expect(ics).toContain('LOCATION:Eagles 4040');
+  expect(ics).toContain('END:VCALENDAR');
+  expect(errors).toEqual([]);
+});
+
+test('guest self-service upgrade UI on SettingsPage stays readable in obys-grids and submits claim-player', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem('toc.theme.user', 'obys-grids');
+  });
+  const state = await setupMockSupabase(page, GUEST_USER);
+
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Guest Account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Upgrade to League Member' })).toBeVisible();
+  await expect(page.getByText('railbird@toc.test').first()).toBeVisible();
+
+  // Verify obys-grids light-theme contrast on Guest privacy notice box
+  const noticeColors = await page.getByRole('note').evaluate((el) => ({
+    fg: getComputedStyle(el).color,
+    bg: getComputedStyle(el).backgroundColor,
+  }));
+  expect(relativeLuminanceFromRgb(noticeColors.bg)).toBeGreaterThan(0.8);
+  expect(contrastRatioFromRgb(noticeColors.fg, noticeColors.bg)).toBeGreaterThanOrEqual(4.5);
+
+  const select = page.getByLabel('Your Roster Name');
+  await expect(select).toBeVisible();
+  const upgradeBtn = page.getByRole('button', { name: /Claim & Upgrade to Member/i });
+  await expect(upgradeBtn).toBeDisabled();
+
+  await select.selectOption('p4');
+  await expect(upgradeBtn).toBeEnabled();
+  await upgradeBtn.click();
+
+  await expect(page).toHaveURL(/\/$/);
+  expect(state.claimCalls).toEqual([{ player_id: 'p4' }]);
   expect(errors).toEqual([]);
 });

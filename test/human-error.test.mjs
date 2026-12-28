@@ -1,4 +1,5 @@
 import { listAdminFiles } from './_adminSource.mjs';
+import { listSettingsFiles } from './_settingsSource.mjs';
 // What a member is shown when something fails.
 
 import assert from 'node:assert/strict';
@@ -69,7 +70,7 @@ test('failureMessage only prefixes when the prefix adds to something', () => {
 test('no raw error message is rendered without passing through the filter', () => {
   // A bare `${err.message}` in a setState is how all of these got shown in the
   // first place. Catching a reintroduction is worth more than the regex is ugly.
-  for (const page of ['src/pages/SettingsPage.tsx', ...listAdminFiles(), 'src/pages/LoginPage.tsx']) {
+  for (const page of [...listSettingsFiles(), ...listAdminFiles(), 'src/pages/LoginPage.tsx']) {
     const source = read(page);
     const bare = source
       .split('\n')

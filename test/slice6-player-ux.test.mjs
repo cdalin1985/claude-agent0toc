@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -206,7 +207,7 @@ test('Guest to League Member upgrade preserves roster verification, rollback saf
   assert.match(playersTab, /functions\/v1\/promote-guest/);
   assert.match(playersTab, /Promote to Member/);
 
-  const settingsPage = read('src/pages/SettingsPage.tsx');
+  const settingsPage = readSettingsSources(root);
   assert.match(settingsPage, /Upgrade to League Member/);
   assert.match(settingsPage, /functions\/v1\/claim-player/);
 });

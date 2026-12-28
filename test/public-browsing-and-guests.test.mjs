@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -79,7 +80,7 @@ test('Layout gates the Challenge FAB to claimed members and listens for comments
 });
 
 test('SettingsPage includes a dedicated read-only Guest Account view', () => {
-  const settings = read('src/pages/SettingsPage.tsx');
+  const settings = readSettingsSources(root);
   assert.match(settings, /if \(profile\?\.role === 'guest'\)/);
   assert.match(settings, /GUEST_PRIVACY_NOTICE/);
   assert.match(settings, /settings-guest-username/);

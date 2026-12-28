@@ -13,11 +13,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), 'utf8');
 const fn = read('supabase/functions/send-test-push/index.ts');
-const settings = read('src/pages/SettingsPage.tsx');
+const settings = readSettingsSources(root);
 const sendPush = read('supabase/functions/_shared/sendPush.ts');
 
 test('it can only ever push to the caller', () => {
