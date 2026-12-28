@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 // Regression tests for PR 2: Canon Rules, Security & Edge Functions.
 //
 // Runtime Postgres invariants live in supabase/tests/migrations/22_canon_edge_security_assert.sql;
@@ -18,7 +19,7 @@ const submitResult = read('supabase/functions/submit-result/index.ts');
 const resolveDispute = read('supabase/functions/resolve-dispute/index.ts');
 const rank1Compliance = read('supabase/functions/rank1-compliance/index.ts');
 const addPlayer = read('supabase/functions/add-player/index.ts');
-const adminPage = read('src/pages/AdminPage.tsx');
+const adminPage = readAdminSources();
 const deployWorkflow = read('.github/workflows/deploy-edge-functions.yml');
 const canonMigration = read('supabase/migrations/20261224090000_canon_rules_lockin_rank1_venue.sql');
 

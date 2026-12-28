@@ -44,7 +44,7 @@ attachOfflineQueryPersistence(queryClient);
 // The fallback used to be an empty black div, so every route transition on slow
 // wifi was featureless blackness with no way to tell loading from broken.
 const RouteFallback: React.FC = () => (
-  <div className="min-h-screen bg-[#0D0D0D] px-4 pt-6" aria-busy="true" aria-live="polite">
+  <div className="min-h-screen bg-[var(--toc-theme-bg,#0D0D0D)] px-4 pt-6" aria-busy="true" aria-live="polite">
     <span className="sr-only">Loading…</span>
     <div className="skeleton h-8 w-2/5 rounded-lg mb-5" />
     <div className="space-y-3">

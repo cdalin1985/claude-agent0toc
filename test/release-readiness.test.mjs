@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ const updateMatchScore = read('supabase/functions/update-match-score/index.ts');
 const manageTreasury = read('supabase/functions/manage-treasury/index.ts');
 const rank1Compliance = read('supabase/functions/rank1-compliance/index.ts');
 const setPlayerActive = read('supabase/functions/set-player-active/index.ts');
-const adminPage = read('src/pages/AdminPage.tsx');
+const adminPage = readAdminSources();
 const databaseTypes = read('src/types/database.ts');
 const matchPage = read('src/pages/MatchPage.tsx');
 const hardeningMigrationPath = 'supabase/migrations/20260519110000_release_hardening_guardrails.sql';

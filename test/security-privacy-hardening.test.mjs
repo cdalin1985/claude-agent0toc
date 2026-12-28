@@ -1,3 +1,4 @@
+import { listAdminFiles } from './_adminSource.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -85,7 +86,7 @@ test('client code never runs select("*") against public.players directly (uses p
     'src/components/Layout.tsx',
     'src/pages/ClaimPage.tsx',
     'src/pages/SettingsPage.tsx',
-    'src/pages/AdminPage.tsx',
+    ...listAdminFiles(),
     'src/hooks/useRankings.ts',
   ];
   for (const file of srcFiles) {

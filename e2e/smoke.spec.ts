@@ -141,7 +141,7 @@ test('live scoreboard records optimistic point updates via update-match-score', 
 
 test('light and dark themes switch cleanly with matching surface polarity', async ({ page }) => {
   const errors = trackPageErrors(page);
-  await setupMockSupabase(page, PLAYER_ALICE);
+  const state = await setupMockSupabase(page, PLAYER_ALICE);
 
   await page.goto('/settings');
   await expect(page.getByText('Appearance & Theme')).toBeVisible();
@@ -163,6 +163,9 @@ test('light and dark themes switch cleanly with matching surface polarity', asyn
     .toBe('light');
   const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(relativeLuminanceFromRgb(lightBg)).toBeGreaterThan(0.7);
+  await expect
+    .poll(() => state.themePrefUpdates.some((u) => u.theme_name === 'obys-grids'))
+    .toBe(true);
 
   // Switch back to dark theme.
   await page.getByRole('button', { name: /^Classic TOC/i }).click();

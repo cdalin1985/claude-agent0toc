@@ -45,12 +45,16 @@ export function AdminThemeSwitcher() {
       if (readError) throw readError;
       if (!row?.id) throw new Error('No league_settings row found.');
 
-      const { error: updateError } = await supabase
+      const { data: updated, error: updateError } = await supabase
         .from('league_settings')
         .update({ theme_name: nextTheme })
-        .eq('id', row.id);
+        .eq('id', row.id)
+        .select('id');
 
       if (updateError) throw updateError;
+      if (!updated?.length) {
+        throw new Error('Only a super admin can change the league default theme.');
+      }
 
       setGlobalThemeLocally(nextTheme);
       clearPreviewTheme();

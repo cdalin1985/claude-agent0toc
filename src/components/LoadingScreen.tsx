@@ -12,7 +12,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ visible }) => (
         initial={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.25, ease: 'easeInOut' }}
-        className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0D0D0D]"
+        className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[var(--toc-theme-bg,#0D0D0D)]"
       >
         {/* TOC wordmark */}
         <motion.div
@@ -21,25 +21,23 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ visible }) => (
           transition={{ duration: 0.6, ease: 'easeOut' }}
           className="text-center relative"
         >
-          {/* Crimson halo behind text */}
+          {/* Accent halo behind text */}
           <div
-            className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            className="toc-ambient-bg absolute inset-0 flex items-center justify-center pointer-events-none"
             style={{
               filter: 'blur(48px)',
               background: 'radial-gradient(ellipse at center, rgba(198,40,40,0.35) 0%, transparent 70%)',
             }}
           />
           <div
-            className="font-[Bebas_Neue] text-8xl tracking-widest relative"
+            className="font-[Bebas_Neue] text-8xl tracking-widest relative text-[var(--toc-theme-text,#E8E2D6)]"
             style={{
-              color: '#E8E2D6',
-              textShadow:
-                '0 0 60px rgba(198,40,40,0.7), 0 0 20px rgba(198,40,40,0.4), 0 2px 0 rgba(0,0,0,0.5)',
+              textShadow: '0 0 40px var(--toc-theme-glow, rgba(198,40,40,0.5))',
             }}
           >
             TOC
           </div>
-          <div className="text-[#9CA3AF] text-sm font-[Barlow] tracking-[0.35em] mt-1 uppercase">
+          <div className="text-[var(--toc-theme-muted,#9CA3AF)] text-sm font-[Barlow] tracking-[0.35em] mt-1 uppercase">
             Helena Pool League
           </div>
         </motion.div>
@@ -55,7 +53,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ visible }) => (
             <polyline
               points="0,15 40,15 55,15 65,3 72,27 79,9 86,21 93,15 110,15 200,15"
               fill="none"
-              stroke="#C62828"
+              stroke="var(--toc-theme-accent, #C62828)"
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"

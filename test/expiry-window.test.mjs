@@ -30,7 +30,7 @@ const read = (p) => readFileSync(join(root, p), 'utf8');
 const rulesPage = read('src/pages/RulesPage.tsx');
 const challengePage = read('src/pages/ChallengePage.tsx');
 const createChallenge = read('supabase/functions/create-challenge/index.ts');
-const admin = read('src/pages/AdminPage.tsx');
+const admin = read('src/components/admin/SettingsTab.tsx');
 const migration = read('supabase/migrations/20260825140000_challenge_expiry_matches_the_48_hour_rule.sql');
 
 test('every fallback for the response window is the same number', () => {

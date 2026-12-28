@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 // Admin Settings must not report a save that did not happen.
 //
 // Only a super admin may write league_settings. Row level security refuses
@@ -9,8 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const admin = readFileSync(join(import.meta.dirname, '..', 'src/pages/AdminPage.tsx'), 'utf8');
-const settingsTab = admin.slice(admin.indexOf('function SettingsTab'), admin.indexOf('function AuditTab'));
+const admin = readAdminSources();
+const settingsTab = readFileSync(join(import.meta.dirname, '..', 'src/components/admin/SettingsTab.tsx'), 'utf8');
 
 test('every settings write asks for the row back and checks that it came', () => {
   const writes = admin.match(/from\('league_settings'\)\s*\.update\([\s\S]*?;/g) ?? [];

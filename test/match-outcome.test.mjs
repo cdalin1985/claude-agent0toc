@@ -1,3 +1,4 @@
+import { readAdminSources } from './_adminSource.mjs';
 // How a match ended, and how a player says the recorded score is wrong.
 //
 // Found on 2026-12-22 while writing the four-phone test script: a washed match
@@ -61,14 +62,14 @@ test('the second player can dispute, and the admin sees both scores', () => {
   const match = read('src/pages/MatchPage.tsx');
   assert.match(match, /That score is wrong/);
   assert.match(match, /final_score_player1: finalScore\.player1/);
-  const admin = read('src/pages/AdminPage.tsx');
+  const admin = readAdminSources();
   for (const column of ['player1_submitted_player1_score', 'player2_submitted_player2_score']) {
     assert.ok(admin.includes(column), `the dispute card does not show ${column}`);
   }
 });
 
 test('Admin Rankings names inactive players', () => {
-  const admin = read('src/pages/AdminPage.tsx');
+  const admin = readAdminSources();
   const tab = admin.slice(admin.indexOf('function RankingsTab'), admin.indexOf('function PlayersTab'));
   assert.doesNotMatch(tab, /\.eq\('is_active', true\)/);
 });

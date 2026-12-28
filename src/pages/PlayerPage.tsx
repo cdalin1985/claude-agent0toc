@@ -19,20 +19,13 @@ import { CardSkeleton } from '../components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { QueryError } from '../components/QueryError';
 import { formatDate } from '../utils/time';
+import { canChallenge } from '../lib/challengeRules';
 import type { Match, PlayerDisciplineStats, PlayerVenueStats, PlayerPreferences } from '../types/database';
 
 type Discipline = '8 Ball' | '9 Ball' | '10 Ball';
 const DISCIPLINES: Discipline[] = ['8 Ball', '9 Ball', '10 Ball'];
 const DISC_BALL: Record<Discipline, number> = { '8 Ball': 8, '9 Ball': 9, '10 Ball': 10 };
 type HistoryFilter = 'All' | 'Wins' | 'Losses' | '8 Ball' | '9 Ball' | '10 Ball';
-
-function canChallenge(myPos: number, theirPos: number, isFirstChallenge: boolean): boolean {
-  if (myPos === theirPos) return false;
-  if (myPos === 1) return true; // #1 can challenge anyone (top-5 obligation)
-  if (myPos <= 10) return Math.abs(myPos - theirPos) <= 5; // top-10: ±5 in either direction
-  if (isFirstChallenge) return theirPos < myPos && (myPos - theirPos) <= 10;
-  return theirPos < myPos && (myPos - theirPos) <= 5;
-}
 
 export default function PlayerPage() {
   const { id } = useParams<{ id: string }>();

@@ -37,7 +37,7 @@ const claim = read('supabase/functions/claim-player/index.ts');
 const release = read('supabase/functions/release-claim/index.ts');
 const addPlayer = read('supabase/functions/add-player/index.ts');
 const migration = read('supabase/migrations/20260826120000_roster_emails_gate_self_service_claims.sql');
-const admin = read('src/pages/AdminPage.tsx');
+const admin = read('src/components/admin/PlayersTab.tsx');
 const claimPage = read('src/pages/ClaimPage.tsx');
 
 const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
