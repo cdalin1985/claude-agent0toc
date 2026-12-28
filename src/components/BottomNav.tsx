@@ -1,15 +1,12 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { House, Medal, Sword, Trophy, Bell, ClockCounterClockwise } from '@phosphor-icons/react';
-
-type PhosphorWeight = 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';
+import { Home, Medal, Swords, Trophy, Bell, History, type LucideIcon } from 'lucide-react';
 
 interface NavItem {
   label: string;
   path: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  Icon: React.FC<any>;
+  Icon: LucideIcon;
   // Extra path prefixes that also light this tab up.
   also?: string[];
 }
@@ -18,22 +15,22 @@ interface NavItem {
 // dropped: the header's menu button already opens the side menu, which lists
 // Profile and Settings, so they were duplicates taking a sixth of the bar.
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Home',       path: '/',              Icon: House },
+  { label: 'Home',       path: '/',              Icon: Home },
   { label: 'Rankings',   path: '/rankings',      Icon: Medal },
-  // Sword matches the FAB and the side menu's Challenges entry. Sending a
+  // Swords matches the FAB and the side menu's Challenges entry. Sending a
   // challenge happens on /challenge/:id, which is part of the same job, so it
   // keeps this tab lit -- a plain startsWith('/challenges') would miss it.
-  { label: 'Challenges', path: '/challenges',    Icon: Sword, also: ['/challenge/'] },
+  { label: 'Challenges', path: '/challenges',    Icon: Swords, also: ['/challenge/'] },
   { label: 'Matches',    path: '/matches',       Icon: Trophy },
   { label: 'Alerts',     path: '/notifications', Icon: Bell },
 ];
 
 // Four read-only tabs for public visitors and read-only guest accounts.
 const PUBLIC_NAV_ITEMS: NavItem[] = [
-  { label: 'Home',     path: '/',         Icon: House },
+  { label: 'Home',     path: '/',         Icon: Home },
   { label: 'Rankings', path: '/rankings', Icon: Medal, also: ['/player/'] },
   { label: 'Matches',  path: '/matches',  Icon: Trophy, also: ['/match/'] },
-  { label: 'Activity', path: '/activity', Icon: ClockCounterClockwise },
+  { label: 'Activity', path: '/activity', Icon: History },
 ];
 
 export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = ({
@@ -69,25 +66,10 @@ export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = 
       {items.map((item) => {
         const active = isActive(item);
         const { Icon } = item;
-        // This is why the app carries two icon libraries, and why Phosphor
-        // cannot be dropped in favour of the lucide-react used by the other 19
-        // files.
-        //
-        // Phosphor has weight variants; lucide is stroke-only with no fill. The
-        // active tab is filled and the rest are outlined, so the current screen
-        // is distinguishable by SHAPE. Swap in lucide and every tab renders
-        // identically, leaving colour (#EF5350 against #9CA3AF) as the only
-        // indicator -- information carried by colour alone, which is WCAG 1.4.1.
-        //
-        // One more trap for anyone attempting the migration anyway: Phosphor's
-        // `List` is the hamburger icon. Lucide's `List` is a bulleted list. The
-        // equivalent is `Menu`, and a name-for-name rename silently changes the
-        // header icon.
-        // Active tab: solid icon on a red raised tile. Others: duotone on a
-        // dark tile. Shape and colour both change, so it never relies on colour
-        // alone.
-        const weight: PhosphorWeight = active ? 'fill' : 'duotone';
 
+        // Active tab combines multiple non-color cues (WCAG 1.4.1):
+        // heavier stroke weight, sliding raised accent tile, and an underline
+        // pill indicator beneath the label.
         return (
           <motion.button
             key={item.label}
@@ -136,8 +118,8 @@ export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = 
                 transition={{ duration: 0.3, ease: 'easeOut' }}
               >
                 <Icon
-                  size={19}
-                  weight={weight}
+                  size={18}
+                  strokeWidth={active ? 2.5 : 1.75}
                   aria-hidden="true"
                   style={{
                     color: active ? 'var(--toc-theme-on-accent, #FFFFFF)' : '#B4BAC4',
@@ -171,6 +153,15 @@ export const BottomNav: React.FC<{ unreadCount: number; isMember?: boolean }> = 
             >
               {item.label}
             </span>
+            <span
+              aria-hidden="true"
+              className="h-[2px] rounded-full transition-all"
+              style={{
+                width: active ? '16px' : '0px',
+                opacity: active ? 1 : 0,
+                backgroundColor: 'var(--toc-theme-accent-2, #EF5350)',
+              }}
+            />
           </motion.button>
         );
       })}

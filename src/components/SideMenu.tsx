@@ -2,22 +2,23 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  House,
+  Home,
   Trophy,
-  Sword,
+  Swords,
   Flame,
   Bell,
   User,
-  Gear,
-  DoorOpen,
-  SignIn,
+  Settings,
+  LogOut,
+  LogIn,
   ArrowRight,
   X,
-  CurrencyDollar,
-  ClockCounterClockwise,
+  DollarSign,
+  History,
   BookOpen,
   ShieldCheck,
-} from '@phosphor-icons/react';
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { supabase } from '../lib/supabase';
@@ -31,8 +32,7 @@ interface SideMenuProps {
 interface MenuItem {
   path: string;
   label: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  icon: React.FC<any>;
+  icon: LucideIcon;
   badge?: boolean;
 }
 
@@ -44,22 +44,22 @@ interface MenuItem {
 const PROFILE = '#profile';
 
 const memberMenuItems: MenuItem[] = [
-  { path: '/', label: 'Home', icon: House },
+  { path: '/', label: 'Home', icon: Home },
   { path: '/rankings', label: 'Rankings', icon: Trophy },
-  { path: '/challenges', label: 'Challenges', icon: Sword },
+  { path: '/challenges', label: 'Challenges', icon: Swords },
   { path: '/matches', label: 'Matches', icon: Flame },
   { path: '/notifications', label: 'Alerts', icon: Bell, badge: true },
-  { path: '/treasury', label: 'Treasury', icon: CurrencyDollar },
-  { path: '/activity', label: 'League Journal', icon: ClockCounterClockwise },
+  { path: '/treasury', label: 'Treasury', icon: DollarSign },
+  { path: '/activity', label: 'League Journal', icon: History },
   { path: '/rules', label: 'League Rules', icon: BookOpen },
   { path: PROFILE, label: 'Profile', icon: User },
 ];
 
 const browseMenuItems: MenuItem[] = [
-  { path: '/', label: 'Home', icon: House },
+  { path: '/', label: 'Home', icon: Home },
   { path: '/rankings', label: 'Rankings', icon: Trophy },
   { path: '/matches', label: 'Matches', icon: Flame },
-  { path: '/activity', label: 'League Journal', icon: ClockCounterClockwise },
+  { path: '/activity', label: 'League Journal', icon: History },
   { path: '/rules', label: 'League Rules', icon: BookOpen },
 ];
 
@@ -165,7 +165,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:opacity-80 transition-opacity"
                 style={{ color: 'var(--color-text-secondary)' }}
               >
-                <X size={20} weight="bold" />
+                <X size={20} strokeWidth={2.25} />
               </button>
             </div>
 
@@ -239,7 +239,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                   >
                     <div className="flex items-center gap-3 relative">
                       <div className="relative">
-                        <Icon size={20} weight="bold" aria-hidden="true" />
+                        <Icon size={20} strokeWidth={2.25} aria-hidden="true" />
                         {item.badge && unreadCount > 0 && (
                           <AnimatePresence>
                             <motion.span
@@ -275,7 +275,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                     whileHover={{ x: 4 }}
                     whileTap={{ scale: 0.98 }}
                   >
-                    <Gear size={20} weight="bold" aria-hidden="true" />
+                    <Settings size={20} strokeWidth={2.25} aria-hidden="true" />
                     <span className="text-sm font-medium">{isGuest ? 'Guest Account' : 'Settings'}</span>
                   </motion.button>
 
@@ -287,7 +287,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                     whileHover={{ x: 4 }}
                     whileTap={{ scale: 0.98 }}
                   >
-                    <DoorOpen size={20} weight="bold" aria-hidden="true" />
+                    <LogOut size={20} strokeWidth={2.25} aria-hidden="true" />
                     <span className="text-sm font-medium">Sign Out</span>
                   </motion.button>
                 </>
@@ -300,7 +300,7 @@ export function SideMenu({ isOpen, onClose, unreadCount = 0 }: SideMenuProps) {
                   whileHover={{ x: 4 }}
                   whileTap={{ scale: 0.98 }}
                 >
-                  <SignIn size={20} weight="bold" aria-hidden="true" />
+                  <LogIn size={20} strokeWidth={2.25} aria-hidden="true" />
                   <span className="text-sm font-semibold">Sign In / Guest Access</span>
                 </motion.button>
               )}

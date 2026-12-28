@@ -95,6 +95,23 @@ export default function SettingsPage() {
   const [guestUsernameSaving, setGuestUsernameSaving] = useState(false);
   const [guestUsernameError, setGuestUsernameError] = useState('');
   const [guestUsernameSaved, setGuestUsernameSaved] = useState(false);
+  const [guestClaimPlayerId, setGuestClaimPlayerId] = useState('');
+  const [guestClaiming, setGuestClaiming] = useState(false);
+  const [guestClaimError, setGuestClaimError] = useState('');
+  const { data: unclaimedForGuest = [] } = useQuery<{ id: string; full_name: string }[]>({
+    queryKey: ['guest-upgrade-unclaimed'],
+    enabled: profile?.role === 'guest',
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('players_public')
+        .select('id, full_name')
+        .is('profile_id', null)
+        .eq('is_active', true)
+        .order('full_name');
+      if (error) throw error;
+      return (data ?? []) as { id: string; full_name: string }[];
+    },
+  });
   const {
     supported: pushSupported,
     subscribed: pushSubscribed,
@@ -436,6 +453,46 @@ export default function SettingsPage() {
     navigate('/login', { replace: true });
   };
 
+  const handleGuestUpgrade = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guestClaimPlayerId || !profile) return;
+    setGuestClaiming(true);
+    setGuestClaimError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setGuestClaimError('Your sign-in expired. Please sign in again.');
+        return;
+      }
+
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/claim-player`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ player_id: guestClaimPlayerId }),
+      });
+      const json = await res.json().catch(() => ({})) as { success?: boolean; error?: string };
+      if (!res.ok || json.error) {
+        setGuestClaimError(json.error ?? 'Could not upgrade your account. Please try again.');
+        return;
+      }
+
+      const [profileRes, playerRes] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', profile.id).maybeSingle(),
+        supabase.from('players_public').select('*').eq('id', guestClaimPlayerId).maybeSingle(),
+      ]);
+      if (profileRes.data) setProfile(profileRes.data);
+      if (playerRes.data) setPlayer(playerRes.data);
+      navigate('/', { replace: true });
+    } catch {
+      setGuestClaimError('Connection problem — please try again.');
+    } finally {
+      setGuestClaiming(false);
+    }
+  };
+
   if (profile?.role === 'guest') {
     return (
       <div className="min-h-screen px-4 pt-8 pb-4 space-y-4">
@@ -496,6 +553,59 @@ export default function SettingsPage() {
               disabled={!guestUsername.trim()}
             >
               Save Username
+            </Button>
+          </form>
+        </GlassCard>
+
+        <GlassCard className="p-5 space-y-3">
+          <div>
+            <h2 className="font-[Bebas_Neue] text-2xl tracking-wide text-[#E8E2D6]">
+              Upgrade to League Member
+            </h2>
+            <p className="text-[#9CA3AF] text-xs font-[Barlow] mt-1 leading-relaxed">
+              Joined the league? Select your name below. If an admin has pinned{' '}
+              <span className="text-[#E8E2D6]">{profile.email}</span> to your roster spot,
+              your Guest account will automatically upgrade to a full League Member.
+            </p>
+          </div>
+          <form onSubmit={handleGuestUpgrade} className="space-y-3">
+            <div>
+              <label
+                htmlFor="settings-guest-claim-player"
+                className="block text-[#9CA3AF] text-xs font-[Barlow] uppercase tracking-wider mb-1.5"
+              >
+                Your Roster Name
+              </label>
+              <select
+                id="settings-guest-claim-player"
+                value={guestClaimPlayerId}
+                onChange={(e) => {
+                  setGuestClaimPlayerId(e.target.value);
+                  setGuestClaimError('');
+                }}
+                className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+              >
+                <option value="">Select your name on the roster…</option>
+                {unclaimedForGuest.map((up) => (
+                  <option key={up.id} value={up.id}>
+                    {up.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {guestClaimError && (
+              <p role="alert" className="text-[#EF4444] text-xs font-[Barlow]">
+                {guestClaimError}
+              </p>
+            )}
+            <Button
+              type="submit"
+              variant="secondary"
+              fullWidth
+              loading={guestClaiming}
+              disabled={!guestClaimPlayerId}
+            >
+              Claim &amp; Upgrade to Member
             </Button>
           </form>
         </GlassCard>

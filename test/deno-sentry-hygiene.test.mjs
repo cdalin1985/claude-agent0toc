@@ -19,7 +19,7 @@ test('all Edge Functions use built-in Deno.serve and mapped @supabase/supabase-j
     .map((d) => d.name)
     .sort();
 
-  assert.equal(fnDirs.length, 16, `expected 16 Edge Functions, found ${fnDirs.length}`);
+  assert.equal(fnDirs.length, 17, `expected 17 Edge Functions, found ${fnDirs.length}`);
 
   for (const name of fnDirs) {
     const src = read(`supabase/functions/${name}/index.ts`);

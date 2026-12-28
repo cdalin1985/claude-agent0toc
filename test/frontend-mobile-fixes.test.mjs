@@ -59,7 +59,7 @@ test('ChallengesPage hides wash in RespondModal while pending and uses SPA Link 
 
 test('PlayerPage hides Head-to-Head on own profile and shows own details', () => {
   const src = read('src/pages/PlayerPage.tsx');
-  assert.match(src, /!isSelf\s*&&\s*h2h\.length\s*>\s*0/, 'PlayerPage must not render Head-to-Head against yourself');
+  assert.match(src, /!isSelf\s*&&\s*myPlayer[\s\S]{0,200}<HeadToHeadStrip\b/, 'PlayerPage must not render Head-to-Head against yourself');
   assert.match(src, /canSeeDetails\s*=\s*showDetails\s*\|\|\s*isSelf/, 'PlayerPage must show own details to self');
 });
 
