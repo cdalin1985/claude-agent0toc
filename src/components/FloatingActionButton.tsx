@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Sword } from '@phosphor-icons/react';
+import { Swords } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 
@@ -36,7 +36,7 @@ export function FloatingActionButton({ show }: FloatingActionButtonProps) {
       whileTap={{ scale: 0.95 }}
       title="New Challenge"
     >
-      <Sword size={24} weight="bold" aria-hidden="true" style={{ color: 'var(--toc-theme-on-accent, #ffffff)' }} />
+      <Swords size={24} strokeWidth={2.25} aria-hidden="true" style={{ color: 'var(--toc-theme-on-accent, #ffffff)' }} />
     </motion.button>
   );
 }
