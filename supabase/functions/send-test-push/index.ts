@@ -61,6 +61,7 @@ Deno.serve(async (req) => {
     const { data: rows, error: subErr } = await supabase
       .from('push_subscriptions').select('endpoint, subscription').eq('player_id', player.id);
     if (subErr) {
+      console.error(`[test-push] subscription lookup failed for player ${player.id}: ${subErr.message}`);
       return json({ ok: false, reason: 'lookup_failed', message: 'Could not read your notification settings. Try again.' });
     }
     if (!rows?.length) {
