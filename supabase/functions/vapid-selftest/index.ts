@@ -1,5 +1,4 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { corsHeadersFor } from '../_shared/cors.ts';
 
 // Prove the VAPID key pair matches, without sending anything to anybody.
@@ -45,7 +44,7 @@ function isServiceRoleJwt(token: string): boolean {
   }
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const cors = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 

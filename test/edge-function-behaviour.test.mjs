@@ -9,7 +9,7 @@ import test from 'node:test';
 import ts from 'typescript';
 
 /** Compiles an edge function, swapping its imports for `stubs`, and returns its exports. */
-function load(path, stubs) {
+function load(path, stubs, onServe) {
   const source = readFileSync(join(process.cwd(), 'supabase', 'functions', path), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -20,7 +20,10 @@ function load(path, stubs) {
     assert.ok(key, `unexpected import ${name}`);
     return stubs[key];
   };
-  const Deno = { env: { get: (name) => `test-${name}` } };
+  const Deno = {
+    env: { get: (name) => `test-${name}` },
+    serve: (h) => { if (onServe) onServe(h); },
+  };
   const quiet = { info() {}, warn() {}, error() {} };
   new Function('require', 'module', 'exports', 'Deno', 'console', outputText)(requireStub, module, module.exports, Deno, quiet);
   return module.exports;
@@ -111,11 +114,10 @@ async function runTestPush(devices, failing) {
     return {};
   });
   load('send-test-push/index.ts', {
-    'http/server': { serve: (h) => { handler = h; } },
     'supabase-js': { createClient: () => db },
     'web-push': fakeWebPush(failing).module,
     'cors': { corsHeadersFor: () => ({ 'Access-Control-Allow-Origin': 'https://toc.monster' }) },
-  });
+  }, (h) => { handler = h; });
   const res = await handler(new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer t' } }));
   return [await res.json(), db.ops.filter((op) => op.action === 'delete').map((op) => op.filters.endpoint)];
 }
@@ -171,12 +173,11 @@ async function submit({ other = agreed, confirm = { data: APPLIED }, before = {}
     return {};
   });
   load('submit-result/index.ts', {
-    'http/server': { serve: (h) => { handler = h; } },
     'supabase-js': { createClient: () => db },
     'sendPush': { sendPush: async (_db, playerId) => { pushes.push(playerId); } },
     'fees': { MATCH_FEE_CENTS: 500 },
     'cors': { corsHeadersFor: () => ({ 'Access-Control-Allow-Origin': 'https://toc.monster' }) },
-  });
+  }, (h) => { handler = h; });
   const res = await handler(new Request('https://x.test', {
     method: 'POST',
     headers: { Authorization: 'Bearer t' },

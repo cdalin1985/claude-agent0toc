@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 import { sendPush } from '../_shared/sendPush.ts';
 import { formatLeagueDateTime } from '../_shared/leagueTime.ts';
 import { corsHeadersFor } from '../_shared/cors.ts';
@@ -77,7 +76,7 @@ function countsAgainstWeeklyLimit(row: { status: string; cancel_reason: string |
   return true;
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   const corsHeaders = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 

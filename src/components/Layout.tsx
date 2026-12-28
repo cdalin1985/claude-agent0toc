@@ -19,6 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { routeForIdentity } from '../lib/routeForIdentity';
 import { BACKSTOP_POLL_MS } from '../lib/polling';
+import { setSentryUserContext } from '../lib/sentry';
 
 // How long to let a burst of realtime messages settle before refetching. One
 // ladder move arrives as ~22 separate postgres_changes messages (see the
@@ -175,6 +176,15 @@ export const Layout: React.FC = () => {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep Sentry scope tagged with only the anonymized user UUID and role.
+  useEffect(() => {
+    if (session?.user?.id) {
+      setSentryUserContext({ id: session.user.id, role: profile?.role ?? null });
+    } else {
+      setSentryUserContext(null);
+    }
+  }, [session?.user?.id, profile?.role]);
 
   const retryIdentity = async () => {
     if (!session || retrying) return;

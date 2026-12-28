@@ -1,4 +1,4 @@
-import webpush from 'npm:web-push@3.6.7';
+import webpush from 'web-push';
 
 type PushRow = { endpoint: string; subscription: webpush.PushSubscription };
 type QueryError = { message: string } | null;
@@ -6,19 +6,10 @@ type QueryError = { message: string } | null;
 type PrefsRow = { push_enabled?: boolean } | null;
 
 type SupabaseLike = {
-  from: (table: string) => {
-    select: (columns: string) => {
-      eq: (column: string, value: string) => PromiseLike<{ data: PushRow[] | null; error: QueryError }> & {
-        maybeSingle: () => Promise<{ data: PrefsRow; error: QueryError }>;
-      };
-    };
-    delete: () => {
-      eq: (column: string, value: string) => {
-        eq: (column: string, value: string) => PromiseLike<{ error: QueryError }>;
-      };
-    };
-  };
-  rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: QueryError }>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  from: (table: string) => any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: any; error: QueryError }>;
 };
 
 /**
@@ -38,7 +29,7 @@ async function playerWantsPush(
   playerId: string,
   notificationType?: string,
 ): Promise<boolean> {
-  const { data: prefs, error: prefsError } = await supabase
+  const { data: rawPrefs, error: prefsError } = await supabase
     .from('player_preferences')
     .select('push_enabled')
     .eq('player_id', playerId)
@@ -48,6 +39,7 @@ async function playerWantsPush(
     console.error(`[push] could not read preferences for player ${playerId}, sending anyway: ${prefsError.message}`);
     return true;
   }
+  const prefs = rawPrefs as PrefsRow;
   if (prefs && prefs.push_enabled === false) {
     console.info(`[push] player ${playerId} has push switched off — skipped.`);
     return false;
@@ -121,7 +113,7 @@ export async function sendPush(
   try {
     if (!(await playerWantsPush(supabase, playerId, notificationType))) return;
 
-    const { data: rows, error } = await supabase
+    const { data: rawRows, error } = await supabase
       .from('push_subscriptions')
       .select('endpoint, subscription')
       .eq('player_id', playerId);
@@ -130,6 +122,7 @@ export async function sendPush(
       console.error(`[push] could not read subscriptions for player ${playerId}: ${error.message}`);
       return;
     }
+    const rows = rawRows as PushRow[] | null;
     if (!rows?.length) {
       console.info(`[push] player ${playerId} has no push subscription — skipped.`);
       return;

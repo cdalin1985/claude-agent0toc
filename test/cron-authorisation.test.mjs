@@ -33,7 +33,7 @@ test('the exact match is still tried first', () => {
 test('it does not try to verify the signature itself', () => {
   // Supabase's gateway already did, and a hand-rolled verification here would
   // be worse than none. The helper decodes only.
-  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('serve(async'));
+  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('Deno.serve(async'));
   assert.doesNotMatch(helper, /createHmac|crypto\.subtle|verify\(/);
   // The reasoning lives in the JSDoc above the helper, so assert on the file.
   assert.match(fn, /Signature is NOT checked here/);
@@ -42,7 +42,7 @@ test('it does not try to verify the signature itself', () => {
 test('a malformed token is rejected rather than throwing', () => {
   // atob and JSON.parse both throw on rubbish; an exception escaping here
   // would 500 instead of 401.
-  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('serve(async'));
+  const helper = fn.slice(fn.indexOf('function isServiceRoleJwt'), fn.indexOf('Deno.serve(async'));
   assert.match(helper, /try \{/);
   assert.match(helper, /catch \{\s*return false;/);
 });

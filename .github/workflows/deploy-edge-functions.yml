@@ -159,12 +159,14 @@ jobs:
               echo "==> $name (no JWT gate — authenticates internally)"
               supabase functions deploy "$name" \
                 --project-ref "$PROJECT_REF" \
+                --import-map supabase/functions/deno.json \
                 --no-verify-jwt \
                 --yes
             else
               echo "==> $name"
               supabase functions deploy "$name" \
                 --project-ref "$PROJECT_REF" \
+                --import-map supabase/functions/deno.json \
                 --yes
             fi
           done
