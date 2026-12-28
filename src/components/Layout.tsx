@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
@@ -81,6 +81,7 @@ export const Layout: React.FC = () => {
   const [appReady, setAppReady] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const lastFetchedUserIdRef = useRef<string | null>(null);
 
   // This read decides who the app thinks you are, so it has to distinguish
   // "you have no player row" from "we could not find out".
@@ -120,6 +121,7 @@ export const Layout: React.FC = () => {
     setProfile((profileRes.data ?? null) as any);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     setPlayer((playerRes.data ?? null) as any);
+    lastFetchedUserIdRef.current = userId;
     setIdentityStatus('resolved');
   };
 
@@ -152,11 +154,17 @@ export const Layout: React.FC = () => {
 
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) {
-        fetchProfileAndPlayer(session.user.id).catch(() => setIdentityStatus('failed'));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession) {
+        // Routine hourly JWT refreshes emit TOKEN_REFRESHED with a new session
+        // object for the exact same user; don't churn profile/player reads.
+        if (event === 'TOKEN_REFRESHED' && lastFetchedUserIdRef.current === nextSession.user.id) {
+          return;
+        }
+        fetchProfileAndPlayer(nextSession.user.id).catch(() => setIdentityStatus('failed'));
       } else {
+        lastFetchedUserIdRef.current = null;
         reset();
       }
     });
@@ -217,6 +225,11 @@ export const Layout: React.FC = () => {
   // and name every key that actually depends on the table. The polls that were
   // covering for this are now backstops rather than the mechanism, and their
   // intervals have been raised to match.
+  //
+  // Keyed on user ID rather than the raw `session` object so routine hourly
+  // TOKEN_REFRESHED events do not tear down and re-subscribe the live socket.
+  const realtimeUserId = session?.user?.id ?? null;
+
   useEffect(() => {
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -265,7 +278,7 @@ export const Layout: React.FC = () => {
       if (timer !== null) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [session, queryClient]);
+  }, [realtimeUserId, queryClient]);
 
   // Offline detection
   useEffect(() => {

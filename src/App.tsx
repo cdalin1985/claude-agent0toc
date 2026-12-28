@@ -5,6 +5,7 @@ import { MotionConfig } from 'framer-motion';
 import { Layout } from './components/Layout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { lazyWithRetry } from './lib/lazyWithRetry';
+import { attachOfflineQueryPersistence, hydrateQueryClient } from './lib/offlineCache';
 
 // Lazy-loaded pages for code splitting
 const LoginPage        = lazyWithRetry(() => import('./pages/LoginPage'));
@@ -33,6 +34,12 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// Hydrate public read queries (rankings, settings, public matches) from
+// localStorage before first render so opening the PWA on dead bar WiFi shows
+// the last known ladder instead of empty spinners, then keep it synced.
+hydrateQueryClient(queryClient);
+attachOfflineQueryPersistence(queryClient);
 
 // The fallback used to be an empty black div, so every route transition on slow
 // wifi was featureless blackness with no way to tell loading from broken.

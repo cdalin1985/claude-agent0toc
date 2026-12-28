@@ -632,6 +632,16 @@ export interface Database {
         };
         Returns: Json;
       };
+      record_treasury_entry: {
+        Args: {
+          p_actor_profile_id: string;
+          p_entry_type: 'credit' | 'debit' | 'correction' | 'reversal';
+          p_amount_cents: number;
+          p_description: string;
+          p_reversed_entry_id?: string | null;
+        };
+        Returns: string;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
