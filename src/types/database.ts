@@ -502,6 +502,39 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      player_profile_details: {
+        Row: {
+          player_id: string;
+          bio: string | null;
+          banner_url: string | null;
+          accent_color: string | null;
+          nickname: string | null;
+          tagline: string | null;
+          home_venue: string | null;
+          years_playing: number | null;
+          cue_brand: string | null;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      comment_mutes: {
+        Row: {
+          profile_id: string;
+          muted_by: string | null;
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          profile_id: string;
+          muted_by?: string | null;
+          reason?: string | null;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
       comments: {
         Row: {
           id: string;

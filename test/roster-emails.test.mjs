@@ -186,7 +186,7 @@ test('a failed roster capture does not fail an invite that already linked', () =
 test('the address is not on players, where select(*) would ship it', () => {
   // This is the reason for a separate table. ClaimPage fetches the whole
   // players row for every unclaimed member, to anyone signed in.
-  assert.match(claimPage, /from\('players'\)\s*\.select\('\*'\)/);
+  assert.match(claimPage, /from\('players_public'\)\s*\.select\('\*'\)/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.player_roster_emails/);
   assert.doesNotMatch(migration, /ALTER TABLE public\.players\s+ADD COLUMN[^;]*email/i);
 });

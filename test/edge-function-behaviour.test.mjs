@@ -114,6 +114,7 @@ async function runTestPush(devices, failing) {
     'http/server': { serve: (h) => { handler = h; } },
     'supabase-js': { createClient: () => db },
     'web-push': fakeWebPush(failing).module,
+    'cors': { corsHeadersFor: () => ({ 'Access-Control-Allow-Origin': 'https://toc.monster' }) },
   });
   const res = await handler(new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer t' } }));
   return [await res.json(), db.ops.filter((op) => op.action === 'delete').map((op) => op.filters.endpoint)];
@@ -174,6 +175,7 @@ async function submit({ other = agreed, confirm = { data: APPLIED }, before = {}
     'supabase-js': { createClient: () => db },
     'sendPush': { sendPush: async (_db, playerId) => { pushes.push(playerId); } },
     'fees': { MATCH_FEE_CENTS: 500 },
+    'cors': { corsHeadersFor: () => ({ 'Access-Control-Allow-Origin': 'https://toc.monster' }) },
   });
   const res = await handler(new Request('https://x.test', {
     method: 'POST',

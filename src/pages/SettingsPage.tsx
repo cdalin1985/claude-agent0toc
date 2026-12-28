@@ -199,7 +199,7 @@ export default function SettingsPage() {
     // select('*') rather than naming the new columns: naming one the database
     // does not have yet 400s the whole request and takes bio and preferred
     // discipline down with it, which is exactly what broke live on 2026-08-10.
-    supabase.from('players')
+    supabase.from('players_public')
       .select('*')
       .eq('id', playerId).single()
       .then(({ data }) => {
@@ -318,7 +318,7 @@ export default function SettingsPage() {
     const { data: { publicUrl } } = supabase.storage.from('banners').getPublicUrl(path);
     const { error: saveErr } = await supabase.from('players').update({ banner_url: publicUrl }).eq('id', player.id);
     if (saveErr) { setBannerError(failureMessage("Uploaded, but could not save it", saveErr.message)); setBannerSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setBannerSaving(false);
   };
@@ -329,7 +329,7 @@ export default function SettingsPage() {
     setBannerError('');
     const { error } = await supabase.from('players').update({ banner_url: null }).eq('id', player.id);
     if (error) { setBannerError(failureMessage("Could not remove that banner", error.message)); setBannerSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setBannerSaving(false);
   };
@@ -356,7 +356,7 @@ export default function SettingsPage() {
     const { error: saveErr } = await supabase.from('players').update({ avatar_url: icon }).eq('id', player.id);
     if (saveErr) { setAvatarError(failureMessage("Could not save that icon", saveErr.message)); setAvatarSaving(false); return; }
     // Refresh player in store
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
     setShowIconPicker(false);
@@ -377,7 +377,7 @@ export default function SettingsPage() {
     // the player watched their new photo silently revert with no explanation.
     const { error: saveErr } = await supabase.from('players').update({ avatar_url: publicUrl }).eq('id', player.id);
     if (saveErr) { setAvatarError(failureMessage("Uploaded, but could not save it", saveErr.message)); setAvatarSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
     setShowIconPicker(false);
@@ -389,7 +389,7 @@ export default function SettingsPage() {
     setAvatarError('');
     const { error } = await supabase.from('players').update({ avatar_url: null }).eq('id', player.id);
     if (error) { setAvatarError(failureMessage("Could not remove that photo", error.message)); setAvatarSaving(false); return; }
-    const { data } = await supabase.from('players').select('*').eq('id', player.id).single();
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
     if (data) setPlayer(data);
     setAvatarSaving(false);
   };

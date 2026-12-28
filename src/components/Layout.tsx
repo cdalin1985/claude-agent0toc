@@ -102,7 +102,7 @@ export const Layout: React.FC = () => {
   const fetchProfileAndPlayer = async (userId: string) => {
     const [profileRes, playerRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      supabase.from('players').select('*').eq('profile_id', userId).maybeSingle(),
+      supabase.from('players_public').select('*').eq('profile_id', userId).maybeSingle(),
     ]);
 
     // Either failing means we do not know who this is. Both reads go to the same

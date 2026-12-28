@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, MessageSquare } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { useAuthStore } from '../stores/authStore';
 import { GlassCard } from '../components/GlassCard';
 import { QueryError } from '../components/QueryError';
 import { CommentsSection } from '../components/CommentsSection';
@@ -63,19 +64,28 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export default function ActivityPage() {
   const navigate = useNavigate();
+  const { session, profile } = useAuthStore();
+  const canViewTreasury = Boolean(
+    session && profile && ['player', 'admin', 'super_admin'].includes(profile.role),
+  );
+  const visibleFilters = useMemo(
+    () => (canViewTreasury ? FILTERS : FILTERS.filter((f) => f.key !== 'treasury')),
+    [canViewTreasury],
+  );
   const [filter, setFilter] = useState<Filter>('all');
+  const activeFilter: Filter = !canViewTreasury && filter === 'treasury' ? 'all' : filter;
   const [limit, setLimit]   = useState(40);
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
 
   const { data: feedData, isLoading, isError, refetch, isRefetching } = useQuery<ActivityFeedItem[]>({
-    queryKey: ['activity-feed-full', filter, limit],
+    queryKey: ['activity-feed-full', activeFilter, limit],
     queryFn: async () => {
       let query = supabase
         .from('activity_feed')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(limit);
-      const events = FILTER_EVENTS[filter];
+      const events = FILTER_EVENTS[activeFilter];
       if (events) query = query.in('event_type', events);
       const { data, error } = await query;
       if (error) throw error;
@@ -95,7 +105,8 @@ export default function ActivityPage() {
         .select('*')
         .eq('target_type', 'activity')
         .in('target_id', feedIds)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true })
+        .limit(200);
       if (error) throw error;
       return (data ?? []) as CommentWithAuthor[];
     },
@@ -135,14 +146,14 @@ export default function ActivityPage() {
 
       {/* Filter tabs */}
       <div className="flex gap-1 mb-5 bg-[#1A1A1A] rounded-xl p-1 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-        {FILTERS.map((f) => (
+        {visibleFilters.map((f) => (
           <button
             key={f.key}
             type="button"
             onClick={() => { setFilter(f.key); setLimit(40); }}
             className={[
               'shrink-0 px-3 py-2 rounded-lg text-xs font-[Barlow] font-medium transition-all duration-200',
-              filter === f.key ? 'bg-[#C62828] text-white' : 'text-[#9CA3AF]',
+              activeFilter === f.key ? 'bg-[#C62828] text-white' : 'text-[#9CA3AF]',
             ].join(' ')}
           >
             {f.label}

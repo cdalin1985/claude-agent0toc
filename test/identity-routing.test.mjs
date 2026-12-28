@@ -117,9 +117,9 @@ test('the identity read distinguishes no-row from failed', () => {
   // .single() turns "no rows" into an error, which is indistinguishable from a
   // real failure without matching on PGRST116. .maybeSingle() reserves `error`
   // for actual failures, which is what makes the tri-state honest.
-  assert.match(layout, /from\('players'\)[^\n]*\.maybeSingle\(\)/);
+  assert.match(layout, /from\('players_public'\)[^\n]*\.maybeSingle\(\)/);
   assert.match(layout, /from\('profiles'\)[^\n]*\.maybeSingle\(\)/);
-  assert.doesNotMatch(layout, /from\('players'\)[^\n]*\.single\(\)/);
+  assert.doesNotMatch(layout, /from\('players(?:_public)?'\)[^\n]*\.single\(\)/);
   // The error must set the failed state, not be dropped on the floor.
   assert.match(layout, /setIdentityStatus\('failed'\)/);
   assert.match(layout, /setIdentityStatus\('resolved'\)/);

@@ -1,11 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
-
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+import { corsHeadersFor } from '../_shared/cors.ts';
 
 // Send a push to YOUR OWN devices and say plainly what happened.
 //
@@ -24,6 +20,7 @@ const cors = {
 // It can only ever push to the caller's own subscriptions. There is no player_id
 // parameter, so it cannot be used to send anything to anybody else.
 serve(async (req) => {
+  const cors = corsHeadersFor(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
   const json = (body: unknown, status = 200) =>
