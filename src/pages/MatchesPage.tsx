@@ -12,8 +12,10 @@ import { RankingRowSkeleton } from '../components/Skeleton';
 import { QueryError } from '../components/QueryError';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
+import { CalendarPlus } from 'lucide-react';
 import { formatDateTime } from '../utils/time';
 import { isCalledOff } from '../lib/matchOutcome';
+import { downloadMatchIcs } from '../lib/ics';
 import type { Match } from '../types/database';
 
 type DiscFilter = 'All' | '8 Ball' | '9 Ball' | '10 Ball';
@@ -167,6 +169,28 @@ export default function MatchesPage() {
                           {formatDateTime(m.scheduled_at)}
                         </div>
                       </div>
+                      {m.status === 'scheduled' && m.scheduled_at && (
+                        <button
+                          type="button"
+                          aria-label={`Add ${p1Name} vs ${p2Name} match to calendar`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            downloadMatchIcs({
+                              id: m.id,
+                              player1Name: p1Name,
+                              player2Name: p2Name,
+                              discipline: m.discipline,
+                              raceLength: m.race_length,
+                              venue: m.venue,
+                              scheduledAt: m.scheduled_at,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-[Barlow] font-medium bg-[#252525]/80 text-[#E8E2D6] border border-[#333] hover:border-[#C62828]/50 transition-colors shrink-0"
+                        >
+                          <CalendarPlus size={14} aria-hidden="true" />
+                          <span>.ics</span>
+                        </button>
+                      )}
                       {!calledOff && (m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
                         <div className="text-right shrink-0">
                           <div className="font-[Azeret_Mono] font-bold text-2xl text-[#E8E2D6]">
@@ -214,6 +238,28 @@ export default function MatchesPage() {
                         {formatDateTime(m.scheduled_at)}
                       </div>
                     </div>
+                    {m.status === 'scheduled' && m.scheduled_at && (
+                      <button
+                        type="button"
+                        aria-label={`Add match vs ${opponentName} to calendar`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          downloadMatchIcs({
+                            id: m.id,
+                            player1Name: getPlayerName(m.player1_id),
+                            player2Name: getPlayerName(m.player2_id),
+                            discipline: m.discipline,
+                            raceLength: m.race_length,
+                            venue: m.venue,
+                            scheduledAt: m.scheduled_at,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-[Barlow] font-medium bg-[#252525]/80 text-[#E8E2D6] border border-[#333] hover:border-[#C62828]/50 transition-colors shrink-0"
+                      >
+                        <CalendarPlus size={14} aria-hidden="true" />
+                        <span>Add to Calendar</span>
+                      </button>
+                    )}
                     {!calledOff && (m.status === 'confirmed' || m.status === 'resolved' || m.status === 'in_progress') && (
                       <div className="text-right shrink-0">
                         <div className="font-[Azeret_Mono] font-bold text-2xl">
