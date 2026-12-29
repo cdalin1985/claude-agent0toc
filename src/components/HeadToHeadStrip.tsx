@@ -134,7 +134,7 @@ export const HeadToHeadStrip: React.FC<HeadToHeadStripProps> = ({
             {summary.lastMeeting && (
               <Link
                 to={`/match/${summary.lastMeeting.matchId}`}
-                className="text-[11px] font-[Barlow] text-[#9CA3AF] hover:text-[#E8E2D6] hover:underline"
+                className="text-[11px] font-[Barlow] text-[#9CA3AF] hover:text-[var(--toc-theme-text)] hover:underline"
               >
                 Last: {summary.lastMeeting.won ? 'W' : 'L'} {summary.lastMeeting.myScore}–{summary.lastMeeting.opponentScore} ({formatDate(summary.lastMeeting.date)})
               </Link>

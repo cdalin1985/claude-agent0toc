@@ -50,10 +50,10 @@ export const RankHistorySparkline: React.FC<RankHistorySparklineProps> = ({
 
   const strokeColor =
     geometry.netChange > 0
-      ? '#22C55E'
+      ? 'var(--toc-theme-success, #22C55E)'
       : geometry.netChange < 0
-        ? '#EF4444'
-        : '#D4AF37';
+        ? 'var(--toc-theme-danger, #EF4444)'
+        : 'var(--color-accent-gold, #D4AF37)';
 
   const peakRank =
     bestRankAchieved != null
@@ -74,12 +74,7 @@ export const RankHistorySparkline: React.FC<RankHistorySparklineProps> = ({
             <span
               className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-[Azeret_Mono] font-semibold"
               style={{
-                backgroundColor:
-                  geometry.netChange > 0
-                    ? 'rgba(34,197,94,0.14)'
-                    : geometry.netChange < 0
-                      ? 'rgba(239,68,68,0.14)'
-                      : 'rgba(212,175,55,0.14)',
+                backgroundColor: `color-mix(in srgb, ${strokeColor} 14%, transparent)`,
                 color: strokeColor,
               }}
             >
@@ -149,7 +144,7 @@ export const RankHistorySparkline: React.FC<RankHistorySparklineProps> = ({
                   cx={pt.x}
                   cy={pt.y}
                   r={isLast ? 4 : 2.5}
-                  fill={isLast ? strokeColor : '#1A1A1A'}
+                  fill={isLast ? strokeColor : 'var(--toc-theme-card, #1A1A1A)'}
                   stroke={strokeColor}
                   strokeWidth={isLast ? 2 : 1.75}
                 >

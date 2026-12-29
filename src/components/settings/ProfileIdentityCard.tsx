@@ -1,0 +1,535 @@
+import { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { User, FileText, Camera, X } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { failureMessage } from '../../lib/humanError';
+import { useAuthStore } from '../../stores/authStore';
+import { useLeagueSettings, venuesFrom } from '../../hooks/useLeagueSettings';
+import { isMissingSchemaObject, onlyExistingColumns } from '../../lib/schemaGaps';
+import { Avatar } from '../Avatar';
+import { GlassCard } from '../GlassCard';
+import { Button } from '../Button';
+import type { Player, Profile } from '../../types/database';
+
+const DISCIPLINES = ['8 Ball', '9 Ball', '10 Ball'] as const;
+
+const PRESET_ICONS = ['🎱', '🔵', '🟡', '🦁', '🐺', '🦅', '🐉', '⚡', '🔥', '🎯', '💀', '🌙'];
+
+// Exactly the palette the players.accent_color CHECK constraint permits
+// (20260807010000_profile_banner_accent.sql). Naming them makes the picker
+// legible, and keeping this list identical to the constraint means no swatch
+// can ever fail to save.
+const ACCENT_COLORS = [
+  { hex: '#C62828', name: 'TOC Red' },
+  { hex: '#E53935', name: 'Bright Red' },
+  { hex: '#D4AF37', name: 'Gold' },
+  { hex: '#22C55E', name: 'Green' },
+  { hex: '#3B82F6', name: 'Blue' },
+  { hex: '#A855F7', name: 'Purple' },
+  { hex: '#F59E0B', name: 'Amber' },
+  { hex: '#06B6D4', name: 'Cyan' },
+];
+
+interface ProfileIdentityCardProps {
+  profile: Profile | null;
+  player: Player;
+  rankPosition: number;
+}
+
+export function ProfileIdentityCard({
+  profile,
+  player,
+  rankPosition,
+}: ProfileIdentityCardProps) {
+  const { setPlayer } = useAuthStore();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
+  const { data: leagueSettings } = useLeagueSettings();
+  const venues = venuesFrom(leagueSettings);
+
+  const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
+  const [bio, setBio] = useState('');
+  const [preferredDisc, setPreferredDisc] = useState<typeof DISCIPLINES[number] | ''>('');
+  const [nickname, setNickname] = useState('');
+  const [tagline, setTagline] = useState('');
+  const [accentColor, setAccentColor] = useState<string | null>(null);
+  const [bannerSaving, setBannerSaving] = useState(false);
+  const [bannerError, setBannerError] = useState('');
+  const [homeVenue, setHomeVenue] = useState('');
+  const [yearsPlaying, setYearsPlaying] = useState('');
+  const [cueBrand, setCueBrand] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [profileSaved, setProfileSaved] = useState(false);
+  // The row exactly as the database returned it — the only trustworthy record of
+  // which profile columns actually exist.
+  const [playerRow, setPlayerRow] = useState<Record<string, unknown> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [avatarSaving, setAvatarSaving] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const [showIconPicker, setShowIconPicker] = useState(false);
+
+  const playerId = player.id;
+
+  useEffect(() => {
+    if (!playerId) return;
+    // select('*') rather than naming the new columns: naming one the database
+    // does not have yet 400s the whole request and takes bio and preferred
+    // discipline down with it, which is exactly what broke live on 2026-08-10.
+    supabase.from('players_public')
+      .select('*')
+      .eq('id', playerId).single()
+      .then(({ data }) => {
+        if (data) {
+          setPlayerRow(data as Record<string, unknown>);
+          setBio(data.bio ?? '');
+          setPreferredDisc((data.preferred_discipline as typeof DISCIPLINES[number] | null) ?? '');
+          setNickname(data.nickname ?? '');
+          setTagline(data.tagline ?? '');
+          setAccentColor(data.accent_color ?? null);
+          setHomeVenue(data.home_venue ?? '');
+          setYearsPlaying(data.years_playing === null ? '' : String(data.years_playing));
+          setCueBrand(data.cue_brand ?? '');
+        }
+      });
+  }, [playerId]);
+
+  const handleSaveName = async () => {
+    if (!profile || !displayName.trim()) return;
+    setSaving(true);
+    setProfileError('');
+    const { error } = await supabase.from('profiles').update({ display_name: displayName.trim() }).eq('id', profile.id);
+    setSaving(false);
+    if (error) setProfileError(failureMessage("Couldn't save your display name", error.message));
+  };
+
+  const handleSaveProfile = async () => {
+    setProfileError('');
+    setProfileSaved(false);
+
+    // Mirrors the CHECK constraints so a player gets a plain sentence instead of
+    // a Postgres constraint name.
+    const years = yearsPlaying.trim() === '' ? null : Number(yearsPlaying);
+    if (years !== null && (!Number.isInteger(years) || years < 0 || years > 90)) {
+      setProfileError('Years playing must be a whole number between 0 and 90.');
+      return;
+    }
+    setSaving(true);
+    // Narrowed to columns the loaded row actually has, so a database that is
+    // behind the app saves what it can instead of rejecting everything.
+    const { error } = await supabase.from('players').update(onlyExistingColumns({
+      bio: bio.trim() || null,
+      preferred_discipline: preferredDisc || null,
+      nickname: nickname.trim() || null,
+      tagline: tagline.trim() || null,
+      home_venue: homeVenue || null,
+      years_playing: years,
+      cue_brand: cueBrand.trim() || null,
+    }, playerRow)).eq('id', player.id);
+    setSaving(false);
+
+    if (error) {
+      setProfileError(failureMessage("Couldn't save your profile", error.message));
+      return;
+    }
+    setProfileSaved(true);
+    setTimeout(() => setProfileSaved(false), 2500);
+  };
+
+  const handleBannerUpload = async (file: File) => {
+    if (!profile) return;
+    if (file.size > 5 * 1024 * 1024) { setBannerError('Banner must be under 5 MB.'); return; }
+    setBannerSaving(true);
+    setBannerError('');
+    const ext = file.name.split('.').pop() ?? 'jpg';
+    const path = `${profile.id}/banner.${ext}`;
+    const { error: uploadErr } = await supabase.storage.from('banners').upload(path, file, { upsert: true });
+    // Storage errors are the least member-readable in the app: a refused upload
+    // arrives as "new row violates row-level security policy", which names a
+    // mechanism nobody outside this repo has heard of.
+    if (uploadErr) { setBannerError(failureMessage('Could not upload that banner', uploadErr.message)); setBannerSaving(false); return; }
+    const { data: { publicUrl } } = supabase.storage.from('banners').getPublicUrl(path);
+    const { error: saveErr } = await supabase.from('players').update({ banner_url: publicUrl }).eq('id', player.id);
+    if (saveErr) { setBannerError(failureMessage('Uploaded, but could not save it', saveErr.message)); setBannerSaving(false); return; }
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
+    if (data) setPlayer(data);
+    setBannerSaving(false);
+  };
+
+  const handleRemoveBanner = async () => {
+    setBannerSaving(true);
+    setBannerError('');
+    const { error } = await supabase.from('players').update({ banner_url: null }).eq('id', player.id);
+    if (error) { setBannerError(failureMessage('Could not remove that banner', error.message)); setBannerSaving(false); return; }
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
+    if (data) setPlayer(data);
+    setBannerSaving(false);
+  };
+
+  // Saves on tap. Reverted with a reason on failure, like the toggles.
+  const handleSelectAccent = async (hex: string | null) => {
+    const previous = accentColor;
+    setAccentColor(hex);
+    setProfileError('');
+    const { error } = await supabase.from('players').update({ accent_color: hex }).eq('id', player.id);
+    if (error) {
+      setAccentColor(previous);
+      setProfileError(isMissingSchemaObject(error)
+        ? 'Accent colours are not switched on yet — check back after the next update.'
+        : failureMessage('Could not save that colour', error.message));
+    }
+  };
+
+  const handleSelectIcon = async (icon: string) => {
+    setAvatarSaving(true);
+    setAvatarError('');
+    const { error: saveErr } = await supabase.from('players').update({ avatar_url: icon }).eq('id', player.id);
+    if (saveErr) { setAvatarError(failureMessage('Could not save that icon', saveErr.message)); setAvatarSaving(false); return; }
+    // Refresh player in store
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
+    if (data) setPlayer(data);
+    setAvatarSaving(false);
+    setShowIconPicker(false);
+  };
+
+  const handlePhotoUpload = async (file: File) => {
+    if (!profile) return;
+    if (file.size > 5 * 1024 * 1024) { setAvatarError('Photo must be under 5 MB.'); return; }
+    setAvatarSaving(true);
+    setAvatarError('');
+    const ext = file.name.split('.').pop() ?? 'jpg';
+    const path = `${profile.id}/avatar.${ext}`;
+    const { error: uploadErr } = await supabase.storage.from('avatars').upload(path, file, { upsert: true });
+    if (uploadErr) { setAvatarError(failureMessage('Could not upload that photo', uploadErr.message)); setAvatarSaving(false); return; }
+    const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path);
+    // The upload above is error-checked but this write was not, so a failure
+    // here closed the picker, the re-read below put the OLD avatar back, and
+    // the player watched their new photo silently revert with no explanation.
+    const { error: saveErr } = await supabase.from('players').update({ avatar_url: publicUrl }).eq('id', player.id);
+    if (saveErr) { setAvatarError(failureMessage('Uploaded, but could not save it', saveErr.message)); setAvatarSaving(false); return; }
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
+    if (data) setPlayer(data);
+    setAvatarSaving(false);
+    setShowIconPicker(false);
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarSaving(true);
+    setAvatarError('');
+    const { error } = await supabase.from('players').update({ avatar_url: null }).eq('id', player.id);
+    if (error) { setAvatarError(failureMessage('Could not remove that photo', error.message)); setAvatarSaving(false); return; }
+    const { data } = await supabase.from('players_public').select('*').eq('id', player.id).single();
+    if (data) setPlayer(data);
+    setAvatarSaving(false);
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+      <GlassCard className="p-5">
+        {/* Avatar section */}
+        <div className="flex items-center gap-4 mb-5">
+          <div className="relative">
+            <Avatar player={player} size={64} />
+            <button
+              type="button"
+              aria-label="Change avatar"
+              onClick={() => setShowIconPicker(!showIconPicker)}
+              className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#C62828] flex items-center justify-center border-2 border-[var(--toc-theme-bg)]"
+            >
+              <Camera size={11} className="text-white" />
+            </button>
+          </div>
+          <div>
+            <div className="font-[Bebas_Neue] text-2xl text-[#E8E2D6]">{player.full_name}</div>
+            <div className="text-[#9CA3AF] text-sm font-[Barlow]">{profile?.email}</div>
+            <div className="text-[#EF4444] font-[Azeret_Mono] text-sm">
+              Rank #{rankPosition}
+            </div>
+          </div>
+        </div>
+
+        {/* Avatar picker */}
+        {showIconPicker && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mb-5 bg-[#1A1A1A] rounded-xl p-4"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-[#9CA3AF] text-sm font-[Barlow]">Choose an icon or upload a photo</span>
+              <button type="button" aria-label="Close icon picker" onClick={() => setShowIconPicker(false)} className="text-[#9CA3AF]">
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Preset icons */}
+            <div className="grid grid-cols-6 gap-2 mb-3">
+              {PRESET_ICONS.map((icon) => (
+                <button
+                  type="button"
+                  key={icon}
+                  onClick={() => handleSelectIcon(icon)}
+                  disabled={avatarSaving}
+                  className={`aspect-square rounded-xl flex items-center justify-center text-2xl transition-all active:scale-95 ${
+                    player.avatar_url === icon
+                      ? 'bg-[#C62828]/30 border border-[#C62828]/60'
+                      : 'bg-[#252525] border border-[#333] hover:border-[#555]'
+                  }`}
+                >
+                  {icon}
+                </button>
+              ))}
+            </div>
+
+            {/* Upload button */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handlePhotoUpload(file);
+              }}
+            />
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                loading={avatarSaving}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Camera size={14} /> Upload Photo
+              </Button>
+              {player.avatar_url && (
+                <Button variant="ghost" size="sm" loading={avatarSaving} onClick={handleRemoveAvatar}>
+                  Remove
+                </Button>
+              )}
+            </div>
+            {avatarError && <p className="text-[#EF4444] text-xs font-[Barlow] mt-2">{avatarError}</p>}
+          </motion.div>
+        )}
+
+        {/* Display name */}
+        <div className="mb-4">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2 flex items-center gap-1">
+            <User size={14} /> Display Name
+          </label>
+          <div className="flex gap-2">
+            <input
+              aria-label="Display Name"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={player.full_name}
+              className="flex-1 px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors"
+            />
+            <Button variant="secondary" size="sm" loading={saving} onClick={handleSaveName}>
+              Save
+            </Button>
+          </div>
+        </div>
+
+        {/* Bio */}
+        <div className="mb-4">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2 flex items-center gap-1">
+            <FileText size={14} /> Bio
+          </label>
+          <textarea
+            aria-label="Bio"
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            maxLength={200}
+            rows={3}
+            placeholder="A few words about your game…"
+            className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors resize-none"
+          />
+          <div className="text-right text-xs text-[#9CA3AF] font-[Barlow] mt-1">
+            {bio.length}/200
+          </div>
+        </div>
+
+        {/* Preferred discipline */}
+        <div className="mb-5">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">
+            Preferred Discipline
+          </label>
+          <div className="flex gap-2">
+            {DISCIPLINES.map((d) => (
+              <button
+                type="button"
+                key={d}
+                onClick={() => setPreferredDisc(preferredDisc === d ? '' : d)}
+                className={[
+                  'flex-1 py-2 rounded-lg text-xs font-[Barlow] font-medium border transition-all',
+                  preferredDisc === d
+                    ? 'bg-[#C62828] border-[#C62828] text-white'
+                    : 'border-[#333] text-[#9CA3AF]',
+                ].join(' ')}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Nickname + tagline */}
+        <div className="mb-4">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Nickname</label>
+          <input
+            aria-label="Nickname"
+            type="text"
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            maxLength={24}
+            placeholder="What they call you at the table"
+            className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors"
+          />
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Tagline</label>
+          <input
+            aria-label="Tagline"
+            type="text"
+            value={tagline}
+            onChange={(e) => setTagline(e.target.value)}
+            maxLength={80}
+            placeholder="A line that shows on your profile"
+            className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828] transition-colors"
+          />
+          <div className="text-right text-xs text-[#9CA3AF] font-[Barlow] mt-1">{tagline.length}/80</div>
+        </div>
+
+        {/* Banner and accent both save on tap rather than waiting for Save
+            Profile: the change is visible immediately, which is what makes
+            picking a colour feel like picking a colour. */}
+        <div className="mb-5">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Profile Banner</label>
+          <div className="flex items-center gap-3">
+            <div className="relative w-full h-16 rounded-lg overflow-hidden bg-[#252525] border border-[#333] flex items-center justify-center">
+              {player.banner_url ? (
+                <>
+                  <img src={player.banner_url} alt="Your profile banner" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={handleRemoveBanner}
+                    disabled={bannerSaving}
+                    aria-label="Remove banner"
+                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center text-xs"
+                  >
+                    ×
+                  </button>
+                </>
+              ) : (
+                <span className="text-[#9CA3AF] text-xs font-[Barlow]">No banner yet</span>
+              )}
+            </div>
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleBannerUpload(file);
+              }}
+            />
+            <Button variant="secondary" size="sm" loading={bannerSaving} onClick={() => bannerInputRef.current?.click()}>
+              {player.banner_url ? 'Change' : 'Upload'}
+            </Button>
+          </div>
+          {bannerError && <p className="text-[#EF4444] text-xs font-[Barlow] mt-2">{bannerError}</p>}
+
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mt-4 mb-2">Accent Colour</label>
+          <div className="flex flex-wrap gap-2 items-center">
+            {ACCENT_COLORS.map((c) => (
+              <button
+                key={c.hex}
+                type="button"
+                onClick={() => handleSelectAccent(c.hex)}
+                aria-label={c.name}
+                title={c.name}
+                className={[
+                  'w-8 h-8 rounded-full border transition-all active:scale-95',
+                  accentColor === c.hex
+                    ? 'border-[var(--toc-theme-text)] ring-2 ring-[var(--toc-theme-border-strong)]'
+                    : 'border-[#333]',
+                ].join(' ')}
+                style={{ background: c.hex }}
+              />
+            ))}
+            {accentColor && (
+              <button
+                type="button"
+                onClick={() => handleSelectAccent(null)}
+                className="text-[#9CA3AF] text-xs font-[Barlow] underline ml-2"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Home venue */}
+        <div className="mb-4">
+          <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Home Venue</label>
+          <select
+            aria-label="Home Venue"
+            value={homeVenue}
+            onChange={(e) => setHomeVenue(e.target.value)}
+            className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+          >
+            <option value="">No preference</option>
+            {venues.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mb-5">
+          <div>
+            <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Years Playing</label>
+            <input
+              aria-label="Years Playing"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={90}
+              value={yearsPlaying}
+              onChange={(e) => setYearsPlaying(e.target.value)}
+              placeholder="—"
+              className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+            />
+          </div>
+          <div>
+            <label className="block text-[#9CA3AF] text-sm font-[Barlow] mb-2">Cue</label>
+            <input
+              aria-label="Cue"
+              type="text"
+              value={cueBrand}
+              onChange={(e) => setCueBrand(e.target.value)}
+              maxLength={40}
+              placeholder="Predator, McDermott…"
+              className="w-full px-3 py-2.5 rounded-lg bg-[#252525] border border-[#333] text-[#E8E2D6] font-[Barlow] text-sm focus:outline-none focus:border-[#C62828]"
+            />
+          </div>
+        </div>
+
+        {profileError && (
+          <p className="text-[#EF4444] text-xs font-[Barlow] mb-3">{profileError}</p>
+        )}
+        {profileSaved && (
+          <p className="text-[#22C55E] text-xs font-[Barlow] mb-3">Saved — this is what other players see.</p>
+        )}
+
+        <Button variant="primary" fullWidth loading={saving} onClick={handleSaveProfile}>
+          Save Profile
+        </Button>
+
+        <div className="text-xs text-[#9CA3AF] font-[Barlow] mt-3">
+          Email (read-only): {profile?.email}
+        </div>
+      </GlassCard>
+    </motion.div>
+  );
+}

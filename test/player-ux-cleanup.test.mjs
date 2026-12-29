@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -59,7 +60,7 @@ test('SideMenu includes Treasury, Activity, Rules, Admin links and accessible na
 });
 
 test('dead Sound Effects toggle and old Facebook callout copy are removed', () => {
-  const settings = read('src/pages/SettingsPage.tsx');
+  const settings = readSettingsSources(root);
   const uiStore = read('src/stores/uiStore.ts');
   const rules = read('src/pages/RulesPage.tsx');
 
