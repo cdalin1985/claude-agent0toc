@@ -3,11 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { readMatchSources } from './_matchSource.mjs';
+
 const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 
 const sw = read('public', 'sw.js');
-const matchPage = read('src', 'pages', 'MatchPage.tsx');
+const matchPage = readMatchSources(root);
 const challengesPage = read('src', 'pages', 'ChallengesPage.tsx');
 const notificationsPage = read('src', 'pages', 'NotificationsPage.tsx');
 
