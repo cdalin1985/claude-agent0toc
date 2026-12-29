@@ -16,10 +16,14 @@ export interface MockState {
   currentUser: MockUserProfile | null;
   comments: Array<Record<string, unknown>>;
   matches: Array<Record<string, unknown>>;
+  guests: Array<Record<string, unknown>>;
+  rosterEmails: Array<{ player_id: string; email: string }>;
   createdChallenges: Array<Record<string, unknown>>;
   scoreUpdates: Array<Record<string, unknown>>;
+  resultSubmissions: Array<Record<string, unknown>>;
   themePrefUpdates: Array<Record<string, unknown>>;
   claimCalls: Array<Record<string, unknown>>;
+  promoteGuestCalls: Array<Record<string, unknown>>;
 }
 
 const NOW_ISO = new Date().toISOString();
@@ -350,11 +354,112 @@ export async function setupMockSupabase(
         created_at: '2026-12-10T01:00:00.000Z',
         updated_at: '2026-12-10T02:00:00.000Z',
       },
+      {
+        id: 'm-finish-1',
+        challenge_id: 'c-finish-1',
+        player1_id: 'p1',
+        player2_id: 'p2',
+        discipline: '9 Ball',
+        race_length: 7,
+        venue: 'Eagles 4040',
+        scheduled_at: NOW_ISO,
+        completed_at: null,
+        status: 'in_progress',
+        player1_score: 7,
+        player2_score: 4,
+        player1_rank_at_match: 1,
+        player2_rank_at_match: 2,
+        player1_submitted: false,
+        player2_submitted: false,
+        player1_submitted_winner_id: null,
+        player2_submitted_winner_id: null,
+        player1_submitted_player1_score: null,
+        player1_submitted_player2_score: null,
+        player2_submitted_player1_score: null,
+        player2_submitted_player2_score: null,
+        player1_payment_method: null,
+        player2_payment_method: null,
+        winner_id: null,
+        loser_id: null,
+        created_at: NOW_ISO,
+        updated_at: NOW_ISO,
+      },
+      {
+        id: 'm-confirm-1',
+        challenge_id: 'c-confirm-1',
+        player1_id: 'p1',
+        player2_id: 'p2',
+        discipline: '8 Ball',
+        race_length: 5,
+        venue: 'Valley Hub',
+        scheduled_at: NOW_ISO,
+        completed_at: null,
+        status: 'submitted',
+        player1_score: 5,
+        player2_score: 3,
+        player1_rank_at_match: 1,
+        player2_rank_at_match: 2,
+        player1_submitted: true,
+        player2_submitted: false,
+        player1_submitted_winner_id: 'p1',
+        player2_submitted_winner_id: null,
+        player1_submitted_player1_score: 5,
+        player1_submitted_player2_score: 3,
+        player2_submitted_player1_score: null,
+        player2_submitted_player2_score: null,
+        player1_payment_method: 'cash_envelope',
+        player2_payment_method: null,
+        winner_id: null,
+        loser_id: null,
+        created_at: NOW_ISO,
+        updated_at: NOW_ISO,
+      },
+      {
+        id: 'm-dispute-1',
+        challenge_id: 'c-dispute-1',
+        player1_id: 'p1',
+        player2_id: 'p2',
+        discipline: '10 Ball',
+        race_length: 5,
+        venue: 'Eagles 4040',
+        scheduled_at: NOW_ISO,
+        completed_at: null,
+        status: 'submitted',
+        player1_score: 5,
+        player2_score: 2,
+        player1_rank_at_match: 1,
+        player2_rank_at_match: 2,
+        player1_submitted: true,
+        player2_submitted: false,
+        player1_submitted_winner_id: 'p1',
+        player2_submitted_winner_id: null,
+        player1_submitted_player1_score: 5,
+        player1_submitted_player2_score: 2,
+        player2_submitted_player1_score: null,
+        player2_submitted_player2_score: null,
+        player1_payment_method: 'cash_envelope',
+        player2_payment_method: null,
+        winner_id: null,
+        loser_id: null,
+        created_at: NOW_ISO,
+        updated_at: NOW_ISO,
+      },
     ],
+    guests: [
+      {
+        profile_id: 'u-guest-1',
+        username: 'railbird',
+        email: 'railbird@toc.test',
+        updated_at: NOW_ISO,
+      },
+    ],
+    rosterEmails: [],
     createdChallenges: [],
     scoreUpdates: [],
+    resultSubmissions: [],
     themePrefUpdates: [],
     claimCalls: [],
+    promoteGuestCalls: [],
   };
 
   if (user) {
@@ -453,6 +558,88 @@ export async function setupMockSupabase(
         }
       }
       return fulfillJson(route, { success: true, match });
+    }
+
+    if (path === '/functions/v1/promote-guest' && method === 'POST') {
+      const payload = req.postDataJSON() as { guest_profile_id: string; player_id?: string | null };
+      state.promoteGuestCalls.push(payload);
+      const idx = state.guests.findIndex((g) => g.profile_id === payload.guest_profile_id);
+      const guest = idx >= 0 ? state.guests[idx] : null;
+      if (idx >= 0) state.guests.splice(idx, 1);
+
+      let linkedName: string | null = null;
+      if (payload.player_id) {
+        const target = players.find((p) => p.id === payload.player_id);
+        if (target && !target.profile_id) {
+          target.profile_id = payload.guest_profile_id;
+          linkedName = target.full_name;
+          if (guest && typeof guest.email === 'string') {
+            state.rosterEmails.push({ player_id: target.id, email: guest.email });
+          }
+        }
+      }
+      const username = guest && typeof guest.username === 'string' ? guest.username : 'guest';
+      const message = linkedName
+        ? `Promoted @${username} to League Member and linked to ${linkedName}.`
+        : `Promoted @${username} to League Member.`;
+      return fulfillJson(route, {
+        success: true,
+        message,
+        promoted_profile_id: payload.guest_profile_id,
+        linked_player_id: payload.player_id ?? null,
+      });
+    }
+
+    if (path === '/functions/v1/submit-result' && method === 'POST') {
+      const payload = req.postDataJSON() as {
+        match_id: string;
+        winner_id: string;
+        final_score_player1: number;
+        final_score_player2: number;
+        payment_method: string;
+      };
+      state.resultSubmissions.push(payload);
+      const match = state.matches.find((m) => m.id === payload.match_id);
+      if (match) {
+        const callerPlayer = players.find((p) => p.profile_id === state.currentUser?.id);
+        const isP1 = callerPlayer?.id === match.player1_id;
+        if (isP1) {
+          match.player1_submitted = true;
+          match.player1_submitted_winner_id = payload.winner_id;
+          match.player1_submitted_player1_score = payload.final_score_player1;
+          match.player1_submitted_player2_score = payload.final_score_player2;
+          match.player1_payment_method = payload.payment_method;
+        } else {
+          match.player2_submitted = true;
+          match.player2_submitted_winner_id = payload.winner_id;
+          match.player2_submitted_player1_score = payload.final_score_player1;
+          match.player2_submitted_player2_score = payload.final_score_player2;
+          match.player2_payment_method = payload.payment_method;
+        }
+
+        if (match.player1_submitted && match.player2_submitted) {
+          const agrees =
+            match.player1_submitted_winner_id === match.player2_submitted_winner_id &&
+            match.player1_submitted_player1_score === match.player2_submitted_player1_score &&
+            match.player1_submitted_player2_score === match.player2_submitted_player2_score;
+          if (agrees) {
+            match.status = 'confirmed';
+            match.winner_id = payload.winner_id;
+            match.loser_id = payload.winner_id === match.player1_id ? match.player2_id : match.player1_id;
+            match.player1_score = payload.final_score_player1;
+            match.player2_score = payload.final_score_player2;
+            match.completed_at = new Date().toISOString();
+            return fulfillJson(route, { success: true });
+          }
+          match.status = 'disputed';
+          return fulfillJson(route, { success: true, disputed: true });
+        }
+
+        match.status = 'submitted';
+        match.player1_score = payload.final_score_player1;
+        match.player2_score = payload.final_score_player2;
+      }
+      return fulfillJson(route, { success: true });
     }
 
     // PostgREST endpoints
@@ -600,6 +787,14 @@ export async function setupMockSupabase(
           updated_at: NOW_ISO,
         };
         return fulfillJson(route, single ? emptyPrefs : [emptyPrefs]);
+      }
+
+      if (table === 'guest_profiles') {
+        return fulfillJson(route, single ? (state.guests[0] ?? null) : state.guests);
+      }
+
+      if (table === 'player_roster_emails') {
+        return fulfillJson(route, single ? (state.rosterEmails[0] ?? null) : state.rosterEmails);
       }
 
       // Default empty response for auxiliary tables (notifications, challenges, cooldowns, etc.)

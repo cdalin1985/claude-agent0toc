@@ -9,6 +9,14 @@ const PLAYER_ALICE: MockUserProfile = {
   display_name: 'Alice Cue',
 };
 
+const PLAYER_BOB: MockUserProfile = {
+  id: 'u-player-2',
+  email: 'bob@toc.test',
+  role: 'player',
+  username: null,
+  display_name: 'Bob Break',
+};
+
 const PLAYER_CHARLIE: MockUserProfile = {
   id: 'u-player-3',
   email: 'charlie@toc.test',
@@ -23,6 +31,14 @@ const GUEST_USER: MockUserProfile = {
   role: 'guest',
   username: 'railbird',
   display_name: 'railbird',
+};
+
+const ADMIN_USER: MockUserProfile = {
+  id: 'u-player-1',
+  email: 'alice@toc.test',
+  role: 'admin',
+  username: null,
+  display_name: 'Alice Cue',
 };
 
 function trackPageErrors(page: Page): string[] {
@@ -311,3 +327,153 @@ test('guest self-service upgrade UI on SettingsPage stays readable in obys-grids
   expect(state.claimCalls).toEqual([{ player_id: 'p4' }]);
   expect(errors).toEqual([]);
 });
+
+test('admin PlayersTab Guest Accounts card promotes and links an unclaimed player with readable obys-grids contrast', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem('toc.theme.user', 'obys-grids');
+  });
+  const state = await setupMockSupabase(page, ADMIN_USER);
+
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
+  await page.getByRole('button', { name: 'Players', exact: true }).click();
+
+  const guestsHeading = page.getByRole('heading', { name: 'Guest Accounts' });
+  await expect(guestsHeading).toBeVisible();
+  await expect(page.getByText('@railbird')).toBeVisible();
+  await expect(page.getByText('railbird@toc.test')).toBeVisible();
+
+  // Verify obys-grids light-theme contrast on Guest Accounts card row and dropdown
+  const guestCardColors = await guestsHeading.evaluate((el) => {
+    const card = el.closest('.glass-card') as HTMLElement;
+    const row = card.querySelector('.rounded-xl') as HTMLElement;
+    const select = card.querySelector('select') as HTMLElement;
+    const usernameEl = row.querySelector('.font-semibold') as HTMLElement;
+    const emailEl = row.querySelector('.text-\\[\\#9CA3AF\\]') as HTMLElement;
+    return {
+      cardBg: getComputedStyle(card).backgroundColor,
+      rowBg: getComputedStyle(row).backgroundColor,
+      usernameColor: getComputedStyle(usernameEl).color,
+      emailColor: getComputedStyle(emailEl).color,
+      selectBg: getComputedStyle(select).backgroundColor,
+      selectColor: getComputedStyle(select).color,
+    };
+  });
+  expect(relativeLuminanceFromRgb(guestCardColors.cardBg)).toBeGreaterThan(0.8);
+  expect(relativeLuminanceFromRgb(guestCardColors.rowBg)).toBeGreaterThan(0.8);
+  expect(contrastRatioFromRgb(guestCardColors.usernameColor, guestCardColors.rowBg)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatioFromRgb(guestCardColors.emailColor, guestCardColors.rowBg)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatioFromRgb(guestCardColors.selectColor, guestCardColors.selectBg)).toBeGreaterThanOrEqual(4.5);
+
+  // Select an unclaimed player and promote + link
+  const linkSelect = page.getByLabel('Roster profile to link for @railbird');
+  await linkSelect.selectOption('p4');
+  await page.getByRole('button', { name: /Promote to Member/i }).click();
+
+  await expect(page.getByText(/Promoted @railbird to League Member and linked to Dana Unclaimed/i)).toBeVisible();
+  await expect(guestsHeading).toHaveCount(0);
+  expect(state.promoteGuestCalls).toEqual([{ guest_profile_id: 'u-guest-1', player_id: 'p4' }]);
+  expect(errors).toEqual([]);
+});
+
+test('MatchPage submits a completed race result through winner and payment steps', async ({ page }) => {
+  const errors = trackPageErrors(page);
+
+  // 1. Player 1 (Alice) submits a completed 7-4 race
+  const aliceState = await setupMockSupabase(page, PLAYER_ALICE);
+  await page.goto('/match/m-finish-1');
+  await expect(page.getByText('IN PROGRESS')).toBeVisible();
+
+  await page.getByRole('button', { name: /Submit Final Result/i }).click();
+  await expect(page.getByRole('heading', { name: 'Who Won?' })).toBeVisible();
+  await expect(page.getByText(/Alice Cue is auto-selected/i)).toBeVisible();
+
+  await page.getByRole('button', { name: /Next →/i }).click();
+  await expect(page.getByRole('heading', { name: /Match Fee/i })).toBeVisible();
+
+  const submitBtn = page.getByRole('button', { name: 'Submit Result' });
+  await expect(submitBtn).toBeDisabled();
+  await page.getByRole('button', { name: /^Cash envelope/i }).click();
+  await expect(submitBtn).toBeEnabled();
+  await submitBtn.click();
+
+  await expect(page.getByText('Result submitted!')).toBeVisible();
+  await expect(page.getByText(/Waiting for your opponent to confirm/i)).toBeVisible();
+  expect(aliceState.resultSubmissions).toEqual([
+    {
+      match_id: 'm-finish-1',
+      winner_id: 'p1',
+      final_score_player1: 7,
+      final_score_player2: 4,
+      payment_method: 'cash_envelope',
+    },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test('MatchPage lets opponent confirm or dispute a submitted score', async ({ page }) => {
+  const errors = trackPageErrors(page);
+  const bobState = await setupMockSupabase(page, PLAYER_BOB);
+
+  // 1. Confirm an opponent's submitted 5-3 score
+  await page.goto('/match/m-confirm-1');
+  await expect(page.getByText(/Opponent submitted — your confirmation needed/i)).toBeVisible();
+  await expect(page.getByText(/Recorded score: 5–3/i)).toBeVisible();
+
+  await page.getByRole('button', { name: /Confirm Result/i }).click();
+  await expect(page.getByRole('heading', { name: 'Who Won?' })).toBeVisible();
+  await page.getByRole('button', { name: /Next →/i }).click();
+  await page.getByRole('button', { name: /^Cash envelope/i }).click();
+  await page.getByRole('button', { name: 'Submit Result' }).click();
+
+  await expect(page.getByText('CONFIRMED')).toBeVisible();
+  await expect(page.getByText('Defeat')).toBeVisible();
+  await expect(page.getByText('Final: 5–3')).toBeVisible();
+
+  // 2. Dispute a wrong submitted score (5-2 recorded, Bob claims 3-5)
+  await page.goto('/match/m-dispute-1');
+  await expect(page.getByText(/Opponent submitted — your confirmation needed/i)).toBeVisible();
+  await page.getByRole('button', { name: /That score is wrong/i }).click();
+  await expect(page.getByRole('heading', { name: 'What Was the Score?' })).toBeVisible();
+
+  const aliceInput = page.getByLabel('Alice Cue score');
+  const bobInput = page.getByLabel('Bob Break score');
+  const nextBtn = page.getByRole('button', { name: /Next →/i });
+
+  // Matching opponent's recorded score is rejected by client validation
+  await aliceInput.fill('5');
+  await bobInput.fill('2');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(nextBtn).toBeDisabled();
+
+  // Entering a valid differing race-to-5 score advances to payment and submits dispute
+  await aliceInput.fill('3');
+  await bobInput.fill('5');
+  await expect(nextBtn).toBeEnabled();
+  await nextBtn.click();
+
+  await page.getByRole('button', { name: /^Cash envelope/i }).click();
+  await page.getByRole('button', { name: /Send to an Admin/i }).click();
+
+  await expect(page.getByText('DISPUTED', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Result Disputed/i)).toBeVisible();
+  expect(bobState.resultSubmissions).toEqual([
+    {
+      match_id: 'm-confirm-1',
+      winner_id: 'p1',
+      final_score_player1: 5,
+      final_score_player2: 3,
+      payment_method: 'cash_envelope',
+    },
+    {
+      match_id: 'm-dispute-1',
+      winner_id: 'p2',
+      final_score_player1: 3,
+      final_score_player2: 5,
+      payment_method: 'cash_envelope',
+    },
+  ]);
+  expect(errors).toEqual([]);
+});
+
