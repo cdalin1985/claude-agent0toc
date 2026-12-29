@@ -56,3 +56,7 @@ export function paymentMethodUrl(id: PaymentMethod): string | undefined {
 export function isDigitalPaymentMethod(id: PaymentMethod): boolean {
   return id !== 'cash_envelope';
 }
+
+export function isPaymentMethodAvailable(method: PaymentMethodDefinition): boolean {
+  return !method.urlEnv || !!paymentMethodUrl(method.id);
+}

@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 
@@ -95,7 +96,7 @@ test('a visible label wins over a placeholder', () => {
   // Where a field had both, the label is the name and the placeholder is the
   // hint. Getting this backwards would name the Bio field "A few words about
   // your game…", which is guidance, not identity.
-  const settings = readFileSync(join(root, 'src/pages/SettingsPage.tsx'), 'utf8');
+  const settings = readSettingsSources(root);
   for (const name of ['Display Name', 'Bio', 'Nickname', 'Tagline', 'Home Venue', 'Years Playing', 'Cue']) {
     assert.match(settings, new RegExp(`aria-label="${name}"`), `${name} lost its label-derived name`);
   }

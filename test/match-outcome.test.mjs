@@ -1,4 +1,5 @@
 import { readAdminSources } from './_adminSource.mjs';
+import { readMatchSources } from './_matchSource.mjs';
 // How a match ended, and how a player says the recorded score is wrong.
 //
 // Found on 2026-12-22 while writing the four-phone test script: a washed match
@@ -54,12 +55,12 @@ test('scores submit-result would refuse are caught before sending', () => {
 
 test('every screen that lists finished matches knows about called-off ones', () => {
   assert.match(read('src/pages/MatchesPage.tsx'), /\{!calledOff && \(m\.status === 'confirmed'/);
-  assert.match(read('src/pages/MatchPage.tsx'), /Match called off/);
+  assert.match(readMatchSources(), /Match called off/);
   assert.match(read('src/pages/PlayerPage.tsx'), /\.not\('winner_id', 'is', null\)/);
 });
 
 test('the second player can dispute, and the admin sees both scores', () => {
-  const match = read('src/pages/MatchPage.tsx');
+  const match = readMatchSources();
   assert.match(match, /That score is wrong/);
   assert.match(match, /final_score_player1: finalScore\.player1/);
   const admin = readAdminSources();

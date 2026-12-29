@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readSettingsSources } from './_settingsSource.mjs';
 
 const root = process.cwd();
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -12,7 +13,7 @@ const submitResult = read('supabase', 'functions', 'submit-result', 'index.ts');
 const sharedPush = read('supabase', 'functions', '_shared', 'sendPush.ts');
 const createChallenge = read('supabase', 'functions', 'create-challenge', 'index.ts');
 const playerPage = read('src', 'pages', 'PlayerPage.tsx');
-const settingsPage = read('src', 'pages', 'SettingsPage.tsx');
+const settingsPage = readSettingsSources(root);
 const settingsHook = read('src', 'hooks', 'useLeagueSettings.ts');
 const databaseTypes = read('src', 'types', 'database.ts');
 const sqlAssert = read('supabase', 'tests', 'migrations', '03_preferences_assert.sql');
